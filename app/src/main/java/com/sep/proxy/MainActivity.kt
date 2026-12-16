@@ -163,8 +163,8 @@ class MainActivity : Activity() {
             thread {
                 val r = socksTest(h, pt, u, pw)
                 runOnUiThread {
-                    val isErr = r.contains("gagal", true) || r.contains("error", true) || r.contains("null", true)
-                    setStatus("● Terhubung ($pt)\n$r", if (isErr) "err" else "on")
+                    val isErr = r.contains("gagal", true) || r.contains("error", true) || r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
+                    setStatus(if (isErr) "● Gagal ($pt)\n$r" else "● Terhubung ($pt)\n$r", if (isErr) "err" else "on")
                 }
             }
         }
@@ -200,7 +200,7 @@ class MainActivity : Activity() {
         root.addView(makeBtn("IP BARU (Acak Port 10000–19999)", "#1F6FEB") {
             val cleanUser = user.text.toString().trim().replace(Regex(";sessid\\.[^;]*"), "")
             user.setText(cleanUser)
-            val newPort = (10000..19999).random()
+            val newPort = (1000..1999).random() * 10
             port.setText(newPort.toString())
             connect()
         }, LinearLayout.LayoutParams(
