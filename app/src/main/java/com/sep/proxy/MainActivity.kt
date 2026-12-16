@@ -22,7 +22,7 @@ class MainActivity : Activity() {
         }
         val host = field("host", "Server", "gw.dataimpulse.com")
         val port = field("port", "Port", "824")
-        val user = field("user", "Username (login__cr.cf;sessid.1)")
+        val user = field("user", "Username (login__cr.cf)")
         val pass = field("pass", "Password").apply { inputType = 129 }
         val spin = Spinner(this).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, dns.map { it.first })
@@ -36,18 +36,23 @@ class MainActivity : Activity() {
             .putString("user", user.text.toString().trim()).putString("pass", pass.text.toString())
             .putString("dns", dns[spin.selectedItemPosition].second).apply()
         fun connect() {
-            save()
-            val ask = VpnService.prepare(this)
-            if (ask != null) startActivityForResult(ask, 1)
-            else startForegroundService(Intent(this, ProxyService::class.java))
+            try {
+                save()
+                val ask = VpnService.prepare(this)
+                if (ask != null) startActivityForResult(ask, 1)
+                else startForegroundService(Intent(this, ProxyService::class.java))
+            } catch (e: Exception) {
+                status.text = "Gagal saat CONNECT: ${e.javaClass.simpleName}: ${e.message}"
+            }
         }
         button("CONNECT") { connect() }
         button("DISCONNECT") { startService(Intent(this, ProxyService::class.java).setAction("stop")) }
         button("IP BARU") {
-            val old = user.text.toString()
-            val n = (1..999999).random()
-            val re = Regex("sessid\\.[^;]+")
-            user.setText(if (re.containsMatchIn(old)) old.replace(re, "sessid.$n") else "$old;sessid.$n")
+            val cleanUser = user.text.toString().trim().replace(Regex(";sessid\\.[^;]*"), "")
+            user.setText(cleanUser)
+            val newPort = (10000..19999).random()
+            port.setText(newPort.toString())
+            status.text = "Port diganti ke $newPort"
             connect()
         }
         button("TES PROXY") {
