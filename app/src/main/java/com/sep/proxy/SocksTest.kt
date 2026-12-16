@@ -1,33 +1,110 @@
 package com.sep.proxy
 
-import java.io.DataInputStream
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 
 fun socksTest(host: String, port: Int, user: String, pass: String): String {
-    var step = "konek ke server"
+    var sock: Socket? = null
     return try {
-        Socket().use { s ->
-            s.connect(InetSocketAddress(host, port), 15000); s.soTimeout = 30000
-            val i = DataInputStream(s.getInputStream()); val o = s.getOutputStream()
-            fun read(n: Int) = ByteArray(n).also { i.readFully(it) }
-            step = "salam SOCKS5"
-            o.write(byteArrayOf(5, 1, 2))
-            if (read(2)[1].toInt() != 2) return "Server menolak metode user/password"
-            step = "autentikasi"
-            val u = user.toByteArray(); val p = pass.toByteArray()
-            o.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p)
-            if (read(2)[1].toInt() != 0) return "Autentikasi ditolak: cek username/password"
-            step = "CONNECT"
-            val d = "api.ipify.org".toByteArray()
-            o.write(byteArrayOf(5, 1, 0, 3, d.size.toByte()) + d + byteArrayOf(0, 80))
-            val r = read(4)
-            if (r[1].toInt() != 0) return "CONNECT ditolak, kode SOCKS5 = ${r[1].toInt() and 255}"
-            val len = when (r[3].toInt()) { 1 -> 4; 4 -> 16; else -> read(1)[0].toInt() and 255 }
-            read(len + 2)
-            step = "cek IP"
-            o.write("GET / HTTP/1.1\r\nHost: api.ipify.org\r\nConnection: close\r\n\r\n".toByteArray())
-            "OK, IP: " + i.readBytes().decodeToString().substringAfter("\r\n\r\n").trim()
+        val targetHost = "ip-api.com"
+        val targetPort = 80
+        sock = Socket()
+        sock.soTimeout = 10000
+        sock.connect(InetSocketAddress(host, port), 10000)
+
+        val out = sock.getOutputStream()
+        val inp = sock.getInputStream()
+
+        // 1. SOCKS5 Greeting
+        if (user.isNotEmpty()) {
+            out.write(byteArrayOf(0x05, 0x02, 0x00, 0x02))
+        } else {
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
         }
-    } catch (e: Exception) { "Gagal saat $step: ${e.message}" }
+        out.flush()
+
+        val ver = inp.read()
+        val method = inp.read()
+        if (ver != 0x05) return "Gagal: bukan server SOCKS5 (ver=$ver)"
+        if (method == 0xFF) return "Gagal: metode auth ditolak"
+
+        // 2. Username/Password Auth
+        if (method == 0x02) {
+            val u = user.toByteArray(Charsets.UTF_8)
+            val p = pass.toByteArray(Charsets.UTF_8)
+            val auth = ByteArrayOutputStream().apply {
+                write(0x01)
+                write(u.size)
+                write(u)
+                write(p.size)
+                write(p)
+            }.toByteArray()
+            out.write(auth)
+            out.flush()
+
+            val authVer = inp.read()
+            val authStatus = inp.read()
+            if (authVer != 0x01 || authStatus != 0x00) {
+                return "Gagal: autentikasi proxy ditolak ($authStatus)"
+            }
+        }
+
+        // 3. CONNECT request ke ip-api.com:80
+        val hostBytes = targetHost.toByteArray(Charsets.UTF_8)
+        val req = ByteArrayOutputStream().apply {
+            write(0x05) // VER
+            write(0x01) // CMD: CONNECT
+            write(0x00) // RSV
+            write(0x03) // ATYP: domain
+            write(hostBytes.size)
+            write(hostBytes)
+            write((targetPort shr 8) and 0xFF)
+            write(targetPort and 0xFF)
+        }.toByteArray()
+        out.write(req)
+        out.flush()
+
+        val rVer = inp.read()
+        val rep = inp.read()
+        inp.read() // RSV
+        val atyp = inp.read()
+        when (atyp) {
+            0x01 -> { val b = ByteArray(4); inp.read(b) }
+            0x03 -> { val len = inp.read(); if (len > 0) { val b = ByteArray(len); inp.read(b) } }
+            0x04 -> { val b = ByteArray(16); inp.read(b) }
+        }
+        inp.read(); inp.read() // BND.PORT
+
+        if (rVer != 0x05 || rep != 0x00) {
+            return "CONNECT ditolak, kode SOCKS5 = $rep"
+        }
+
+        // 4. Kirim HTTP GET ke ip-api.com untuk ambil IP + daerah
+        val httpReq = "GET /json/?fields=status,message,query,country,countryCode,regionName,city HTTP/1.1\r\n" +
+            "Host: $targetHost\r\n" +
+            "Connection: close\r\n\r\n"
+        out.write(httpReq.toByteArray(Charsets.UTF_8))
+        out.flush()
+
+        val resp = inp.readBytes().toString(Charsets.UTF_8)
+        val body = resp.substringAfter("\r\n\r\n", resp).trim()
+        val json = JSONObject(body)
+        if (json.optString("status") == "success") {
+            val ip = json.optString("query")
+            val country = json.optString("country")
+            val cc = json.optString("countryCode")
+            val region = json.optString("regionName")
+            val city = json.optString("city")
+            val loc = listOf(city, region, "$country ($cc)").filter { it.isNotBlank() && it != " ()" }.joinToString(", ")
+            "IP Aktif: $ip\nLokasi: $loc"
+        } else {
+            "Gagal cek IP: ${json.optString("message", body)}"
+        }
+    } catch (e: Exception) {
+        "Error: ${e.javaClass.simpleName}: ${e.message}"
+    } finally {
+        try { sock?.close() } catch (_: Exception) {}
+    }
 }
