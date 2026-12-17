@@ -211,6 +211,7 @@ class MainActivity : Activity() {
             user.setText(cleanUser)
             val newPort = (1000..1999).random() * 10
             port.setText(newPort.toString())
+            spin.selectedItemPosition.let { cur -> if (cur > 0) spin.setSelection((1 until dns.size).filter { it != cur }.random()) }
             connect()
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
