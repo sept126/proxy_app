@@ -9,6 +9,7 @@ import java.io.File
 
 class ProxyService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
+    private var relay: Relay? = null
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         stopTunnel()
@@ -27,9 +28,11 @@ class ProxyService : VpnService() {
                 .addDnsServer(dns.ifEmpty { "198.18.0.2" })
                 .addDisallowedApplication(packageName)
             tun = b.establish() ?: error("Izin VPN ditolak")
-            var y = "tunnel:\n  mtu: 8500\nsocks5:\n  address: ${q("host")}\n" +
-                "  port: ${p.getString("port", "824")!!.toInt()}\n  udp: 'udp'\n" +
-                "  username: ${q("user")}\n  password: ${q("pass")}\n"
+            if (dns.isNotEmpty()) relay = Relay(p.getString("host", "")!!, p.getString("port", "824")!!.toInt(),
+                p.getString("user", "")!!, p.getString("pass", "")!!, dns)
+            var y = "tunnel:\n  mtu: 8500\nsocks5:\n  address: ${if (relay != null) "'127.0.0.1'" else q("host")}\n" +
+                "  port: ${relay?.localPort ?: p.getString("port", "824")!!.toInt()}\n  udp: 'udp'\n" +
+                (if (relay != null) "" else "  username: ${q("user")}\n  password: ${q("pass")}\n")
             if (dns.isEmpty()) y += "mapdns:\n  address: 198.18.0.2\n  port: 53\n" +
                 "  network: 100.64.0.0\n  netmask: 255.192.0.0\n  cache-size: 10000\n"
             val f = File(filesDir, "c.yml").apply { writeText(y) }
@@ -43,6 +46,7 @@ class ProxyService : VpnService() {
 
     private fun stopTunnel() {
         if (tun != null) { TProxyService.TProxyStopService(); tun?.close(); tun = null }
+        relay?.close(); relay = null
     }
     override fun onDestroy() { stopTunnel() }
 }
