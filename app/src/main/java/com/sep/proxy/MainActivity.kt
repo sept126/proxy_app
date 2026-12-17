@@ -11,6 +11,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
@@ -49,17 +51,85 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
         })
         root.addView(TextView(this).apply {
-            text = "SOCKS5 Tunnel • Sticky Port 10000–19999"
+            text = "SOCKS5 Tunnel • Multi-Proxy • Port Kelipatan 10"
             textSize = 12f
             setTextColor(Color.parseColor("#8B949E"))
-            setPadding(0, dp(2), 0, dp(16))
+            setPadding(0, dp(2), 0, dp(14))
         })
+
+        // Helper load/save profiles
+        fun loadProfiles(): MutableList<JSONObject> {
+            val raw = p.getString("profiles", "[]") ?: "[]"
+            val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+            return MutableList(arr.length()) { arr.getJSONObject(it) }
+        }
+        fun saveProfiles(list: List<JSONObject>) {
+            val arr = JSONArray()
+            list.forEach { arr.put(it) }
+            p.edit().putString("profiles", arr.toString()).apply()
+        }
+
+        val profiles = loadProfiles()
+
+        // Profile selector card
+        val profCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBg("#1A1D26", 16, "#2A2F3D")
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        profCard.addView(TextView(this).apply {
+            text = "Profil Tersimpan"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#9DA7B3"))
+            setPadding(dp(2), 0, 0, dp(6))
+        })
+        val profSpin = Spinner(this).apply {
+            background = roundBg("#0F1117", 10, "#2E3444")
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        profCard.addView(profSpin, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+        ))
+
+        val profRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val profName = EditText(this).apply {
+            hint = "Nama profil baru"
+            setHintTextColor(Color.parseColor("#555D6E"))
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setSingleLine()
+            background = roundBg("#0F1117", 10, "#2E3444")
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        fun miniBtn(t: String, bgHex: String, f: () -> Unit) = Button(this).apply {
+            text = t
+            isAllCaps = false
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = roundBg(bgHex, 10)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { f() }
+        }
+        profRow.addView(profName, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
+        val btnSaveProf = miniBtn("+ Simpan", "#1F6FEB") {}
+        val btnDelProf = miniBtn("Hapus", "#6E2329") {}
+        profRow.addView(btnSaveProf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { rightMargin = dp(6) })
+        profRow.addView(btnDelProf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
+        profCard.addView(profRow)
+        root.addView(profCard)
+
+        root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(12)) })
 
         // Card container for inputs
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundBg("#1A1D26", 16, "#2A2F3D")
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+            setPadding(dp(16), dp(12), dp(16), dp(16))
         }
 
         fun field(k: String, label: String, hint: String, def: String = "", isPass: Boolean = false): EditText {
@@ -110,7 +180,7 @@ class MainActivity : Activity() {
         root.addView(card)
 
         // Spacer
-        root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(16)) })
+        root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(14)) })
 
         val status = TextView(this).apply {
             text = "● Siap terhubung"
@@ -139,6 +209,65 @@ class MainActivity : Activity() {
             }
         }
 
+        fun refreshSpinner(selectIdx: Int = 0) {
+            val names = if (profiles.isEmpty()) listOf("(Belum ada profil tersimpan)")
+                        else profiles.map { it.optString("name", "Proxy") }
+            profSpin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+            if (profiles.isNotEmpty()) profSpin.setSelection(selectIdx.coerceIn(0, profiles.lastIndex))
+        }
+        refreshSpinner()
+
+        profSpin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            var firstLoad = true
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (firstLoad) { firstLoad = false; return }
+                if (profiles.isNotEmpty() && pos in profiles.indices) {
+                    val obj = profiles[pos]
+                    host.setText(obj.optString("host"))
+                    port.setText(obj.optString("port"))
+                    user.setText(obj.optString("user"))
+                    pass.setText(obj.optString("pass"))
+                    val d = obj.optString("dns", "")
+                    spin.setSelection(dns.indexOfFirst { it.second == d }.coerceAtLeast(0))
+                    profName.setText(obj.optString("name"))
+                    setStatus("● Profil '${obj.optString("name")}' dimuat", "idle")
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        btnSaveProf.setOnClickListener {
+            val n = profName.text.toString().trim().ifEmpty { "${host.text}:${port.text}" }
+            val obj = JSONObject().apply {
+                put("name", n)
+                put("host", host.text.toString().trim())
+                put("port", port.text.toString().trim().ifEmpty { "824" })
+                put("user", user.text.toString().trim())
+                put("pass", pass.text.toString())
+                put("dns", dns[spin.selectedItemPosition].second)
+            }
+            val existingIdx = profiles.indexOfFirst { it.optString("name").equals(n, true) }
+            val targetIdx = if (existingIdx >= 0) {
+                profiles[existingIdx] = obj; existingIdx
+            } else {
+                profiles.add(obj); profiles.lastIndex
+            }
+            saveProfiles(profiles)
+            refreshSpinner(targetIdx)
+            setStatus("● Profil '$n' disimpan", "on")
+        }
+
+        btnDelProf.setOnClickListener {
+            if (profiles.isEmpty()) return@setOnClickListener
+            val idx = profSpin.selectedItemPosition
+            if (idx in profiles.indices) {
+                val removed = profiles.removeAt(idx).optString("name")
+                saveProfiles(profiles)
+                refreshSpinner(0)
+                setStatus("● Profil '$removed' dihapus", "idle")
+            }
+        }
+
         fun makeBtn(t: String, bgHex: String, f: () -> Unit) = Button(this).apply {
             text = t
             isAllCaps = false
@@ -163,18 +292,12 @@ class MainActivity : Activity() {
             thread {
                 val r = socksTest(h, pt, u, pw)
                 runOnUiThread {
-                    val isErr = r.contains("gagal", true) || r.contains("error", true) || r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
+                    val isErr = r.contains("gagal", true) || r.contains("error", true) ||
+                        r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
                     setStatus(if (isErr) "● Gagal ($pt)\n$r" else "● Terhubung ($pt)\n$r", if (isErr) "err" else "on")
                 }
             }
         }
-
-        var toggle: Button? = null
-        fun tampil(on: Boolean) {
-            toggle?.text = if (on) "DISCONNECT" else "CONNECT"
-            toggle?.background = roundBg(if (on) "#CF222E" else "#1F883D", 12)
-        }
-        sync = { tampil(ProxyService.running) }
 
         fun connect() {
             try {
@@ -186,32 +309,29 @@ class MainActivity : Activity() {
                     startForegroundService(Intent(this, ProxyService::class.java))
                     setStatus("● Terhubung ke ${host.text}:${port.text}\nMengecek IP aktif...", "on")
                     cekIpOtomatis()
-                    tampil(true)
-                    status.postDelayed({ sync() }, 1500)
                 }
             } catch (e: Exception) {
                 setStatus("● Gagal saat CONNECT: ${e.javaClass.simpleName}: ${e.message}", "err")
             }
         }
 
-        // Row 1: satu tombol CONNECT / DISCONNECT
-        toggle = makeBtn("CONNECT", "#1F883D") {
-            if (toggle?.text == "DISCONNECT") {
-                startService(Intent(this, ProxyService::class.java).setAction("stop"))
-                setStatus("● Tunnel dihentikan", "idle")
-                tampil(false)
-            } else connect()
-        }
-        root.addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
-        sync()
+        // Row 1: CONNECT & DISCONNECT
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(makeBtn("CONNECT", "#1F883D") {
+            connect()
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
+        row1.addView(makeBtn("DISCONNECT", "#CF222E") {
+            startService(Intent(this, ProxyService::class.java).setAction("stop"))
+            setStatus("● Tunnel dihentikan", "idle")
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
+        root.addView(row1)
 
-        // Row 2: IP BARU
-        root.addView(makeBtn("IP BARU (Acak Port 10000–19999)", "#1F6FEB") {
+        // Row 2: IP BARU (kelipatan 10)
+        root.addView(makeBtn("IP BARU (Acak Port 10000–19990)", "#1F6FEB") {
             val cleanUser = user.text.toString().trim().replace(Regex(";sessid\\.[^;]*"), "")
             user.setText(cleanUser)
             val newPort = (1000..1999).random() * 10
             port.setText(newPort.toString())
-            spin.selectedItemPosition.let { cur -> if (cur > 0) spin.setSelection((1 until dns.size).filter { it != cur }.random()) }
             connect()
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
@@ -222,7 +342,14 @@ class MainActivity : Activity() {
             save(); setStatus("● Mengetes koneksi...", "idle")
             val h = p.getString("host", "")!!; val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
             val u = p.getString("user", "")!!; val pw = p.getString("pass", "")!!
-            thread { val r = socksTest(h, pt, u, pw); runOnUiThread { setStatus("● $r", "idle") } }
+            thread {
+                val r = socksTest(h, pt, u, pw)
+                runOnUiThread {
+                    val isErr = r.contains("gagal", true) || r.contains("error", true) ||
+                        r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
+                    setStatus("● $r", if (isErr) "err" else "on")
+                }
+            }
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
         ).apply { topMargin = dp(10); bottomMargin = dp(14) })
@@ -238,14 +365,7 @@ class MainActivity : Activity() {
         })
     }
 
-    private var sync: () -> Unit = {}
-
-    override fun onResume() { super.onResume(); sync() }
-
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        if (req == 1 && res == RESULT_OK) {
-            startForegroundService(Intent(this, ProxyService::class.java))
-            window.decorView.postDelayed({ sync() }, 1000)
-        }
+        if (req == 1 && res == RESULT_OK) startForegroundService(Intent(this, ProxyService::class.java))
     }
 }
