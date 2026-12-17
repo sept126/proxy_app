@@ -11,8 +11,8 @@ fun socksTest(host: String, port: Int, user: String, pass: String): String {
         val targetHost = "ip-api.com"
         val targetPort = 80
         sock = Socket()
-        sock.soTimeout = 10000
-        sock.connect(InetSocketAddress(host, port), 10000)
+        sock.soTimeout = 15000
+        sock.connect(InetSocketAddress(host, port), 15000)
 
         val out = sock.getOutputStream()
         val inp = sock.getInputStream()
@@ -54,10 +54,10 @@ fun socksTest(host: String, port: Int, user: String, pass: String): String {
         // 3. CONNECT request ke ip-api.com:80
         val hostBytes = targetHost.toByteArray(Charsets.UTF_8)
         val req = ByteArrayOutputStream().apply {
-            write(0x05) // VER
-            write(0x01) // CMD: CONNECT
-            write(0x00) // RSV
-            write(0x03) // ATYP: domain
+            write(0x05)
+            write(0x01)
+            write(0x00)
+            write(0x03)
             write(hostBytes.size)
             write(hostBytes)
             write((targetPort shr 8) and 0xFF)
@@ -84,12 +84,21 @@ fun socksTest(host: String, port: Int, user: String, pass: String): String {
         // 4. Kirim HTTP GET ke ip-api.com untuk ambil IP + daerah
         val httpReq = "GET /json/?fields=status,message,query,country,countryCode,regionName,city HTTP/1.1\r\n" +
             "Host: $targetHost\r\n" +
+            "User-Agent: curl/7.81.0\r\n" +
+            "Accept-Encoding: identity\r\n" +
             "Connection: close\r\n\r\n"
         out.write(httpReq.toByteArray(Charsets.UTF_8))
         out.flush()
 
         val resp = inp.readBytes().toString(Charsets.UTF_8)
+        if (resp.isBlank()) {
+            return "Gagal cek IP: respons kosong dari server proxy/tujuan"
+        }
         val body = resp.substringAfter("\r\n\r\n", resp).trim()
+        if (!body.startsWith("{")) {
+            return "Gagal cek IP: respons bukan JSON (${body.take(80)})"
+        }
+
         val json = JSONObject(body)
         if (json.optString("status") == "success") {
             val ip = json.optString("query")
