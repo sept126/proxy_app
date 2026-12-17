@@ -21,6 +21,8 @@ class MainActivity : Activity() {
         "CleanBrowsing" to "185.228.168.9", "Control D" to "76.76.2.0", "Comodo" to "8.26.56.26",
         "DNS.SB" to "185.222.222.222", "Level3" to "4.2.2.1")
 
+    private var isConnected = false
+
     private fun dp(v: Int) = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
     ).toInt()
@@ -284,6 +286,19 @@ class MainActivity : Activity() {
             .putString("user", user.text.toString().trim()).putString("pass", pass.text.toString())
             .putString("dns", dns[spin.selectedItemPosition].second).apply()
 
+        val btnToggle = makeBtn("CONNECT", "#1F883D") {}
+
+        fun updateToggleUi(connected: Boolean) {
+            isConnected = connected
+            if (connected) {
+                btnToggle.text = "DISCONNECT"
+                btnToggle.background = roundBg("#CF222E", 12)
+            } else {
+                btnToggle.text = "CONNECT"
+                btnToggle.background = roundBg("#1F883D", 12)
+            }
+        }
+
         fun cekIpOtomatis() {
             val h = p.getString("host", "")!!
             val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
@@ -307,24 +322,30 @@ class MainActivity : Activity() {
                     startActivityForResult(ask, 1)
                 } else {
                     startForegroundService(Intent(this, ProxyService::class.java))
+                    updateToggleUi(true)
                     setStatus("● Terhubung ke ${host.text}:${port.text}\nMengecek IP aktif...", "on")
                     cekIpOtomatis()
                 }
             } catch (e: Exception) {
+                updateToggleUi(false)
                 setStatus("● Gagal saat CONNECT: ${e.javaClass.simpleName}: ${e.message}", "err")
             }
         }
 
-        // Row 1: CONNECT & DISCONNECT
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(makeBtn("CONNECT", "#1F883D") {
-            connect()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
-        row1.addView(makeBtn("DISCONNECT", "#CF222E") {
-            startService(Intent(this, ProxyService::class.java).setAction("stop"))
-            setStatus("● Tunnel dihentikan", "idle")
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
-        root.addView(row1)
+        btnToggle.setOnClickListener {
+            if (isConnected) {
+                startService(Intent(this, ProxyService::class.java).setAction("stop"))
+                updateToggleUi(false)
+                setStatus("● Tunnel dihentikan", "idle")
+            } else {
+                connect()
+            }
+        }
+
+        // Row 1: Single Toggle Button (CONNECT / DISCONNECT)
+        root.addView(btnToggle, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+        ))
 
         // Row 2: IP BARU (kelipatan 10)
         root.addView(makeBtn("IP BARU (Acak Port 10000–19990)", "#1F6FEB") {
