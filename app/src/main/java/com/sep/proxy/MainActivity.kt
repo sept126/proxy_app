@@ -169,6 +169,13 @@ class MainActivity : Activity() {
             }
         }
 
+        var toggle: Button? = null
+        fun tampil(on: Boolean) {
+            toggle?.text = if (on) "DISCONNECT" else "CONNECT"
+            toggle?.background = roundBg(if (on) "#CF222E" else "#1F883D", 12)
+        }
+        sync = { tampil(ProxyService.running) }
+
         fun connect() {
             try {
                 save()
@@ -179,22 +186,24 @@ class MainActivity : Activity() {
                     startForegroundService(Intent(this, ProxyService::class.java))
                     setStatus("● Terhubung ke ${host.text}:${port.text}\nMengecek IP aktif...", "on")
                     cekIpOtomatis()
+                    tampil(true)
+                    status.postDelayed({ sync() }, 1500)
                 }
             } catch (e: Exception) {
                 setStatus("● Gagal saat CONNECT: ${e.javaClass.simpleName}: ${e.message}", "err")
             }
         }
 
-        // Row 1: CONNECT & DISCONNECT
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(makeBtn("CONNECT", "#1F883D") {
-            connect()
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(6) })
-        row1.addView(makeBtn("DISCONNECT", "#CF222E") {
-            startService(Intent(this, ProxyService::class.java).setAction("stop"))
-            setStatus("● Tunnel dihentikan", "idle")
-        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(6) })
-        root.addView(row1)
+        // Row 1: satu tombol CONNECT / DISCONNECT
+        toggle = makeBtn("CONNECT", "#1F883D") {
+            if (toggle?.text == "DISCONNECT") {
+                startService(Intent(this, ProxyService::class.java).setAction("stop"))
+                setStatus("● Tunnel dihentikan", "idle")
+                tampil(false)
+            } else connect()
+        }
+        root.addView(toggle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        sync()
 
         // Row 2: IP BARU
         root.addView(makeBtn("IP BARU (Acak Port 10000–19999)", "#1F6FEB") {
@@ -228,7 +237,14 @@ class MainActivity : Activity() {
         })
     }
 
+    private var sync: () -> Unit = {}
+
+    override fun onResume() { super.onResume(); sync() }
+
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        if (req == 1 && res == RESULT_OK) startForegroundService(Intent(this, ProxyService::class.java))
+        if (req == 1 && res == RESULT_OK) {
+            startForegroundService(Intent(this, ProxyService::class.java))
+            window.decorView.postDelayed({ sync() }, 1000)
+        }
     }
 }

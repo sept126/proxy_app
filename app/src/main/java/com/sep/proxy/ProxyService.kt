@@ -8,6 +8,7 @@ import hev.htproxy.TProxyService
 import java.io.File
 
 class ProxyService : VpnService() {
+    companion object { var running = false }
     private var tun: ParcelFileDescriptor? = null
     private var relay: Relay? = null
 
@@ -37,6 +38,7 @@ class ProxyService : VpnService() {
                 "  network: 100.64.0.0\n  netmask: 255.192.0.0\n  cache-size: 10000\n"
             val f = File(filesDir, "c.yml").apply { writeText(y) }
             check(TProxyService.TProxyStartService(f.path, tun!!.fd)) { "Tunnel gagal start" }
+            running = true
         } catch (e: Exception) {
             android.widget.Toast.makeText(this, "Error: ${e.message}", 1).show()
             stopTunnel(); stopSelf()
@@ -45,6 +47,7 @@ class ProxyService : VpnService() {
     }
 
     private fun stopTunnel() {
+        running = false
         if (tun != null) { TProxyService.TProxyStopService(); tun?.close(); tun = null }
         relay?.close(); relay = null
     }
