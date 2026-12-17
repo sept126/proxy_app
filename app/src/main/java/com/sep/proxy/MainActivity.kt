@@ -21,6 +21,8 @@ class MainActivity : Activity() {
         "CleanBrowsing" to "185.228.168.9", "Control D" to "76.76.2.0", "Comodo" to "8.26.56.26",
         "DNS.SB" to "185.222.222.222", "Level3" to "4.2.2.1")
 
+    private val proxyTypes = listOf("SOCKS5" to "socks5", "HTTP" to "http", "HTTPS" to "https", "SOCKS4" to "socks4")
+
     private var isConnected = false
 
     private fun dp(v: Int) = TypedValue.applyDimension(
@@ -31,6 +33,31 @@ class MainActivity : Activity() {
         setColor(Color.parseColor(colorHex))
         cornerRadius = dp(radiusDp).toFloat()
         if (strokeHex != null) setStroke(dp(1), Color.parseColor(strokeHex))
+    }
+
+    // Wrapper Spinner supaya tanda panah ▾ selalu terlihat jelas
+    private fun wrapSpinner(spin: Spinner): FrameLayout {
+        val wrap = FrameLayout(this).apply {
+            background = roundBg("#0F1117", 10, "#2E3444")
+        }
+        spin.background = null
+        spin.setPadding(dp(8), dp(2), dp(28), dp(2))
+        wrap.addView(spin, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        val arrow = TextView(this).apply {
+            text = "▾"
+            textSize = 18f
+            setTextColor(Color.parseColor("#9DA7B3"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, dp(12), 0)
+            isClickable = false
+            isFocusable = false
+        }
+        wrap.addView(arrow, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL
+        ))
+        return wrap
     }
 
     override fun onCreate(s: Bundle?) {
@@ -86,11 +113,8 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#9DA7B3"))
             setPadding(dp(2), 0, 0, dp(6))
         })
-        val profSpin = Spinner(this).apply {
-            background = roundBg("#0F1117", 10, "#2E3444")
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-        }
-        profCard.addView(profSpin, LinearLayout.LayoutParams(
+        val profSpin = Spinner(this)
+        profCard.addView(wrapSpinner(profSpin), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
         ))
 
@@ -134,6 +158,22 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(16))
         }
 
+        // Tipe Proxy dropdown
+        card.addView(TextView(this).apply {
+            text = "Tipe Proxy"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#9DA7B3"))
+            setPadding(dp(2), dp(2), 0, dp(4))
+        })
+        val typeSpin = Spinner(this).apply {
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, proxyTypes.map { it.first })
+            setSelection(proxyTypes.indexOfFirst { it.second == p.getString("type", "socks5") }.coerceAtLeast(0))
+        }
+        card.addView(wrapSpinner(typeSpin), LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+        ))
+
         fun field(k: String, label: String, hint: String, def: String = "", isPass: Boolean = false): EditText {
             card.addView(TextView(this).apply {
                 text = label
@@ -171,12 +211,10 @@ class MainActivity : Activity() {
             setPadding(dp(2), dp(10), 0, dp(4))
         })
         val spin = Spinner(this).apply {
-            background = roundBg("#0F1117", 10, "#2E3444")
-            setPadding(dp(8), dp(4), dp(8), dp(4))
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, dns.map { it.first })
             setSelection(dns.indexOfFirst { it.second == p.getString("dns", "") }.coerceAtLeast(0))
         }
-        card.addView(spin, LinearLayout.LayoutParams(
+        card.addView(wrapSpinner(spin), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
         ))
         root.addView(card)
@@ -213,7 +251,10 @@ class MainActivity : Activity() {
 
         fun refreshSpinner(selectIdx: Int = 0) {
             val names = if (profiles.isEmpty()) listOf("(Belum ada profil tersimpan)")
-                        else profiles.map { it.optString("name", "Proxy") }
+                        else profiles.map {
+                            val t = it.optString("type", "socks5").uppercase()
+                            "${it.optString("name", "Proxy")} [$t]"
+                        }
             profSpin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
             if (profiles.isNotEmpty()) profSpin.setSelection(selectIdx.coerceIn(0, profiles.lastIndex))
         }
@@ -225,6 +266,8 @@ class MainActivity : Activity() {
                 if (firstLoad) { firstLoad = false; return }
                 if (profiles.isNotEmpty() && pos in profiles.indices) {
                     val obj = profiles[pos]
+                    val t = obj.optString("type", "socks5")
+                    typeSpin.setSelection(proxyTypes.indexOfFirst { it.second == t }.coerceAtLeast(0))
                     host.setText(obj.optString("host"))
                     port.setText(obj.optString("port"))
                     user.setText(obj.optString("user"))
@@ -232,7 +275,7 @@ class MainActivity : Activity() {
                     val d = obj.optString("dns", "")
                     spin.setSelection(dns.indexOfFirst { it.second == d }.coerceAtLeast(0))
                     profName.setText(obj.optString("name"))
-                    setStatus("● Profil '${obj.optString("name")}' dimuat", "idle")
+                    setStatus("● Profil '${obj.optString("name")}' [${t.uppercase()}] dimuat", "idle")
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -240,8 +283,10 @@ class MainActivity : Activity() {
 
         btnSaveProf.setOnClickListener {
             val n = profName.text.toString().trim().ifEmpty { "${host.text}:${port.text}" }
+            val t = proxyTypes[typeSpin.selectedItemPosition].second
             val obj = JSONObject().apply {
                 put("name", n)
+                put("type", t)
                 put("host", host.text.toString().trim())
                 put("port", port.text.toString().trim().ifEmpty { "824" })
                 put("user", user.text.toString().trim())
@@ -256,7 +301,7 @@ class MainActivity : Activity() {
             }
             saveProfiles(profiles)
             refreshSpinner(targetIdx)
-            setStatus("● Profil '$n' disimpan", "on")
+            setStatus("● Profil '$n' [${t.uppercase()}] disimpan", "on")
         }
 
         btnDelProf.setOnClickListener {
@@ -281,7 +326,9 @@ class MainActivity : Activity() {
             setOnClickListener { f() }
         }
 
-        fun save() = p.edit().putString("host", host.text.toString().trim())
+        fun save() = p.edit()
+            .putString("type", proxyTypes[typeSpin.selectedItemPosition].second)
+            .putString("host", host.text.toString().trim())
             .putString("port", port.text.toString().trim().ifEmpty { "824" })
             .putString("user", user.text.toString().trim()).putString("pass", pass.text.toString())
             .putString("dns", dns[spin.selectedItemPosition].second).apply()
