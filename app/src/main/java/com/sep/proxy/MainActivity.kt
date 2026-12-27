@@ -7,456 +7,279 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
 import android.os.Bundle
-import android.util.TypedValue
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import hev.htproxy.TProxyService
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private val dns = listOf("Lewat Proxy" to "", "Google" to "8.8.8.8", "Cloudflare" to "1.1.1.1",
+    private val dns = listOf("Lewat Proxy" to "", "Cloudflare" to "1.1.1.1", "Google" to "8.8.8.8",
         "Quad9" to "9.9.9.9", "OpenDNS" to "208.67.222.222", "AdGuard" to "94.140.14.14",
         "CleanBrowsing" to "185.228.168.9", "Control D" to "76.76.2.0", "Comodo" to "8.26.56.26",
         "DNS.SB" to "185.222.222.222", "Level3" to "4.2.2.1")
-
-    private val proxyTypes = listOf("SOCKS5" to "socks5", "HTTP" to "http", "HTTPS" to "https", "SOCKS4" to "socks4")
-
-    private var onVpnOk: () -> Unit = {}
-
-    private fun dp(v: Int) = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
-    ).toInt()
-
-    private fun roundBg(colorHex: String, radiusDp: Int, strokeHex: String? = null) = GradientDrawable().apply {
-        setColor(Color.parseColor(colorHex))
-        cornerRadius = dp(radiusDp).toFloat()
-        if (strokeHex != null) setStroke(dp(1), Color.parseColor(strokeHex))
+    private val p by lazy { getSharedPreferences("p", MODE_PRIVATE) }
+    private var sesi = 0
+    private var state = 0
+    private var pesan = "Terputus"
+    private var editing = false
+    private var btn: ConnectButton? = null
+    private var status: TextView? = null
+    private var unduh: TextView? = null
+    private var unggah: TextView? = null
+    private var rx = 0L
+    private var tx = 0L
+    private val jam = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            val s = if (ProxyService.running) TProxyService.TProxyGetStats() else null
+            val t = s?.get(1) ?: 0L
+            val r = s?.get(3) ?: 0L
+            unduh?.text = "Unduh\n${maxOf(0L, r - rx) / 1024} KB/s"
+            unggah?.text = "Unggah\n${maxOf(0L, t - tx) / 1024} KB/s"
+            rx = r
+            tx = t
+            jam.postDelayed(this, 1000)
+        }
     }
 
-    // Wrapper Spinner supaya tanda panah ▾ selalu terlihat jelas
-    private fun wrapSpinner(spin: Spinner): FrameLayout {
-        val wrap = FrameLayout(this).apply {
-            background = roundBg("#10161F", 10, "#3A475A")
-        }
-        spin.background = null
-        spin.setPadding(dp(8), dp(2), dp(28), dp(2))
-        wrap.addView(spin, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        val arrow = TextView(this).apply {
-            text = "▾"
-            textSize = 18f
-            setTextColor(Color.parseColor("#A7B4C6"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, dp(12), 0)
-            isClickable = false
-            isFocusable = false
-        }
-        wrap.addView(arrow, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL
-        ))
-        return wrap
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun warna(c: String) = Color.parseColor(c)
+    private fun bg(c: String) = GradientDrawable().apply { setColor(warna(c)); cornerRadius = dp(14).toFloat() }
+    private fun lp(w: Int = -1, h: Int = -2, top: Int = 12, weight: Float = 0f) =
+        LinearLayout.LayoutParams(w, h, weight).apply { topMargin = dp(top) }
+    private fun baris() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    private fun label(t: String, size: Float = 14f, c: String = "#EEF2F7") = TextView(this).apply {
+        text = t; textSize = size; setTextColor(warna(c))
+    }
+    private fun judul(t: String) = label(t, 22f).apply { setTypeface(null, Typeface.BOLD) }
+    private fun tombol(t: String, utama: Boolean, f: () -> Unit) = Button(this).apply {
+        text = t; isAllCaps = false; setTypeface(null, Typeface.BOLD)
+        setTextColor(warna(if (utama) "#1A1206" else "#EEF2F7"))
+        background = bg(if (utama) "#FFB347" else "#1B2430")
+        setOnClickListener { f() }
+    }
+    private fun halaman() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(20), dp(24), dp(20), dp(24))
+    }
+    private fun tampil(v: View) = setContentView(ScrollView(this).apply {
+        isFillViewport = true
+        setBackgroundColor(warna("#10161F"))
+        addView(v)
+    })
+
+    private fun daftar(): MutableList<JSONObject> {
+        val a = JSONArray(p.getString("profiles", "[]"))
+        return MutableList(a.length()) { a.getJSONObject(it) }
+    }
+    private fun simpan(l: List<JSONObject>) = p.edit().putString("profiles", JSONArray(l).toString()).apply()
+    private fun pakai(o: JSONObject, i: Int) {
+        val e = p.edit().putInt("sel", i)
+        listOf("type", "host", "port", "user", "pass", "dns").forEach { e.putString(it, o.optString(it)) }
+        e.putBoolean("tls", o.optBoolean("tls", false)).putBoolean("udp", o.optBoolean("udp", true)).apply()
     }
 
-    override fun onCreate(s: Bundle?) {
-        super.onCreate(s)
-        window.statusBarColor = Color.parseColor("#10161F")
-        window.navigationBarColor = Color.parseColor("#10161F")
+    private fun atur(s: Int, m: String) {
+        state = s; pesan = m
+        btn?.state = s
+        status?.text = m
+    }
 
-        val p = getSharedPreferences("p", MODE_PRIVATE)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#10161F"))
-            setPadding(dp(18), dp(28), dp(18), dp(24))
-        }
-
-        // Header
-        root.addView(TextView(this).apply {
-            text = "Dying Proxy"
-            textSize = 24f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-        })
-        root.addView(TextView(this).apply {
-            text = "SOCKS5 Tunnel • Multi-Proxy • Port Kelipatan 10"
-            textSize = 12f
-            setTextColor(Color.parseColor("#A7B4C6"))
-            setPadding(0, dp(2), 0, dp(14))
-        })
-
-        // Helper load/save profiles
-        fun loadProfiles(): MutableList<JSONObject> {
-            val raw = p.getString("profiles", "[]") ?: "[]"
-            val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
-            return MutableList(arr.length()) { arr.getJSONObject(it) }
-        }
-        fun saveProfiles(list: List<JSONObject>) {
-            val arr = JSONArray()
-            list.forEach { arr.put(it) }
-            p.edit().putString("profiles", arr.toString()).apply()
-        }
-
-        val profiles = loadProfiles()
-
-        // Profile selector card
-        val profCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundBg("#1B2430", 16, "#3A475A")
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        profCard.addView(TextView(this).apply {
-            text = "Profil Tersimpan"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#A7B4C6"))
-            setPadding(dp(2), 0, 0, dp(6))
-        })
-        val profSpin = Spinner(this)
-        profCard.addView(wrapSpinner(profSpin), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
-        ))
-
-        val profRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
-        }
-        val profName = EditText(this).apply {
-            hint = "Nama profil baru"
-            setHintTextColor(Color.parseColor("#555D6E"))
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            setSingleLine()
-            background = roundBg("#10161F", 10, "#3A475A")
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        fun miniBtn(t: String, bgHex: String, f: () -> Unit) = Button(this).apply {
-            text = t
-            isAllCaps = false
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(if (bgHex == "#FFB347") "#1A1206" else "#FFFFFF"))
-            background = roundBg(bgHex, 10)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setOnClickListener { f() }
-        }
-        profRow.addView(profName, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
-        val btnSaveProf = miniBtn("+ Simpan", "#FFB347") {}
-        val btnDelProf = miniBtn("Hapus", "#6E2329") {}
-        profRow.addView(btnSaveProf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { rightMargin = dp(6) })
-        profRow.addView(btnDelProf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
-        profCard.addView(profRow)
-        root.addView(profCard)
-
-        root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(12)) })
-
-        // Card container for inputs
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundBg("#1B2430", 16, "#3A475A")
-            setPadding(dp(16), dp(12), dp(16), dp(16))
-        }
-
-        // Tipe Proxy dropdown
-        card.addView(TextView(this).apply {
-            text = "Tipe Proxy"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#A7B4C6"))
-            setPadding(dp(2), dp(2), 0, dp(4))
-        })
-        val typeSpin = Spinner(this).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, proxyTypes.map { it.first })
-            setSelection(proxyTypes.indexOfFirst { it.second == p.getString("type", "socks5") }.coerceAtLeast(0))
-        }
-        card.addView(wrapSpinner(typeSpin), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-        ))
-
-        fun field(k: String, label: String, hint: String, def: String = "", isPass: Boolean = false): EditText {
-            card.addView(TextView(this).apply {
-                text = label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#A7B4C6"))
-                setPadding(dp(2), dp(8), 0, dp(4))
-            })
-            return EditText(this).also {
-                it.hint = hint
-                it.setHintTextColor(Color.parseColor("#555D6E"))
-                it.setTextColor(Color.WHITE)
-                it.textSize = 14f
-                it.setSingleLine()
-                it.setText(p.getString(k, def))
-                if (isPass) it.inputType = 129
-                it.background = roundBg("#10161F", 10, "#3A475A")
-                it.setPadding(dp(12), dp(11), dp(12), dp(11))
-                card.addView(it, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-                ))
+    private fun tes(menyambung: Boolean) {
+        val ini = ++sesi
+        val h = p.getString("host", "")!!
+        val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
+        val u = p.getString("user", "")!!
+        val pw = p.getString("pass", "")!!
+        val tls = p.getBoolean("tls", false)
+        thread {
+            val r = socksTest(h, pt, u, pw, tls)
+            runOnUiThread {
+                if (ini != sesi) return@runOnUiThread
+                if (menyambung) atur(if (r.startsWith("IP Aktif")) 2 else 3, r) else status?.text = r
             }
         }
+    }
 
-        val host = field("host", "Server", "gw.dataimpulse.com", "gw.dataimpulse.com")
-        val port = field("port", "Port", "824", "824")
-        val user = field("user", "Username", "login__cr.ye")
-        val pass = field("pass", "Password", "Password proxy", "", true)
+    private fun sambung() {
+        if (p.getString("host", "").isNullOrBlank()) { atur(0, "Tambah profil dulu"); return }
+        try {
+            val izin = VpnService.prepare(this)
+            if (izin != null) { startActivityForResult(izin, 1); return }
+            startForegroundService(Intent(this, ProxyService::class.java))
+            atur(1, "Menghubungkan…")
+            tes(true)
+        } catch (e: Exception) { atur(0, "Gagal: ${e.message}") }
+    }
 
-        val lihat = CheckBox(this).apply {
+    private fun putus() {
+        sesi++
+        startService(Intent(this, ProxyService::class.java).setAction("stop"))
+        atur(0, "Terputus")
+    }
+
+    private fun beranda() {
+        editing = false
+        val v = halaman()
+        v.addView(judul("Dying Proxy"))
+        val b = ConnectButton(this)
+        b.state = state
+        b.setOnClickListener { if (state == 0) sambung() else putus() }
+        btn = b
+        v.addView(b, lp(dp(184), dp(184), 24).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val st = label(pesan, 12f, "#A7B4C6").apply { gravity = Gravity.CENTER }
+        status = st
+        v.addView(st, lp())
+
+        val stat = baris()
+        fun kartu() = label("", 14f).apply { background = bg("#1B2430"); setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        val d = kartu()
+        val n = kartu()
+        unduh = d; unggah = n
+        d.text = "Unduh\n0 KB/s"; n.text = "Unggah\n0 KB/s"
+        stat.addView(d, lp(0, -2, 0, 1f).apply { rightMargin = dp(12) })
+        stat.addView(n, lp(0, -2, 0, 1f))
+        v.addView(stat, lp(top = 20))
+
+        val aksi = baris()
+        aksi.addView(tombol("IP baru", false) {
+            val user = p.getString("user", "")!!.replace(Regex(";sessid\\.[^;]*"), "")
+            p.edit().putString("user", user).putString("port", ((1000..1999).random() * 10).toString()).apply()
+            sambung()
+        }, lp(0, dp(46), 0, 1f).apply { rightMargin = dp(12) })
+        aksi.addView(tombol("Tes proxy", false) { status?.text = "Mengetes…"; tes(false) }, lp(0, dp(46), 0, 1f))
+        v.addView(aksi, lp())
+
+        v.addView(label("Profil proxy", 15f).apply { setTypeface(null, Typeface.BOLD) }, lp(top = 20))
+        val sel = p.getInt("sel", 0)
+        daftar().forEachIndexed { i, o ->
+            val r = baris().apply {
+                background = bg("#1B2430"); gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(10), dp(8), dp(10))
+                setOnClickListener {
+                    pakai(o, i)
+                    if (state != 0) sambung()
+                    beranda()
+                }
+            }
+            val info = o.optString("type").uppercase() + (if (o.optBoolean("tls")) " · TLS" else "") +
+                (if (i == sel) " · Dipilih" else "")
+            r.addView(label(o.optString("name") + "\n" + info, 14f, if (i == sel) "#FFB347" else "#EEF2F7"), lp(0, -2, 0, 1f))
+            r.addView(tombol("Ubah", false) { ubah(i) }, lp(-2, -2, 0))
+            v.addView(r, lp(top = 8))
+        }
+        v.addView(tombol("Tambah profil", true) { ubah(-1) }, lp(h = dp(52), top = 16))
+        tampil(v)
+    }
+
+    private fun ubah(idx: Int) {
+        editing = true
+        btn = null; status = null; unduh = null; unggah = null
+        val o = daftar().getOrNull(idx) ?: JSONObject()
+        val v = halaman()
+        v.addView(judul(if (idx < 0) "Profil baru" else "Ubah profil"))
+
+        fun isian(t: String, isi: String): EditText {
+            v.addView(label(t, 12f, "#A7B4C6"), lp())
+            val e = EditText(this).apply {
+                setText(isi); textSize = 14f; setSingleLine(); setTextColor(warna("#EEF2F7"))
+                background = bg("#1B2430"); setPadding(dp(12), dp(12), dp(12), dp(12))
+            }
+            v.addView(e, lp(top = 4))
+            return e
+        }
+        val nama = isian("Nama profil", o.optString("name"))
+        val tipe = baris()
+        listOf("SOCKS5", "HTTP", "HTTPS", "SOCKS4").forEach {
+            val t = tombol(it, it == "SOCKS5") {}
+            t.textSize = 11f
+            t.isEnabled = it == "SOCKS5"
+            t.alpha = if (t.isEnabled) 1f else 0.4f
+            tipe.addView(t, lp(0, dp(44), 0, 1f).apply { rightMargin = dp(6) })
+        }
+        v.addView(tipe, lp())
+        val host = isian("Server", o.optString("host"))
+        val port = isian("Port", o.optString("port", "824"))
+        port.inputType = 2
+        val user = isian("Nama pengguna", o.optString("user"))
+        val pass = isian("Kata sandi", o.optString("pass"))
+        pass.inputType = 129
+        v.addView(CheckBox(this).apply {
             text = "Tampilkan password"
-            textSize = 12f
-            setTextColor(Color.parseColor("#A7B4C6"))
             setOnCheckedChangeListener { _, on ->
                 pass.inputType = if (on) 145 else 129
                 pass.setSelection(pass.text.length)
             }
-        }
-        card.addView(lihat)
+        }, lp(top = 4))
 
-        card.addView(TextView(this).apply {
-            text = "DNS Server"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#A7B4C6"))
-            setPadding(dp(2), dp(10), 0, dp(4))
-        })
+        fun sakelar(t: String, on: Boolean) = Switch(this).apply {
+            text = t; isChecked = on; setTextColor(warna("#EEF2F7"))
+            background = bg("#1B2430"); setPadding(dp(16), dp(14), dp(16), dp(14))
+            v.addView(this, lp())
+        }
+        val tls = sakelar("TLS", o.optBoolean("tls", false))
+        val udp = sakelar("UDP (mati jika TLS aktif)", o.optBoolean("udp", true))
+        udp.isEnabled = !tls.isChecked
+        tls.setOnCheckedChangeListener { _, on -> udp.isEnabled = !on }
+
+        v.addView(label("DNS", 12f, "#A7B4C6"), lp())
         val spin = Spinner(this).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, dns.map { it.first })
-            setSelection(dns.indexOfFirst { it.second == p.getString("dns", "") }.coerceAtLeast(0))
+            setSelection(dns.indexOfFirst { it.second == o.optString("dns") }.coerceAtLeast(0))
+            background.setTint(warna("#A7B4C6"))
         }
-        card.addView(wrapSpinner(spin), LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-        ))
-        fun sakelar(t: String, k: String, def: Boolean) = Switch(this).apply {
-            text = t
-            textSize = 13f
-            setTextColor(Color.parseColor("#EEF2F7"))
-            isChecked = p.getBoolean(k, def)
-            setPadding(0, dp(10), 0, 0)
-            card.addView(this)
-        }
-        val tlsSw = sakelar("TLS (server harus mendukung)", "tls", false)
-        val udpSw = sakelar("UDP (tidak bisa bersama TLS)", "udp", true)
-        udpSw.isEnabled = !tlsSw.isChecked
-        tlsSw.setOnCheckedChangeListener { _, on -> udpSw.isEnabled = !on }
-        root.addView(card)
+        v.addView(spin, lp(h = dp(48), top = 4))
 
-        // Spacer
-        root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(14)) })
+        v.addView(tombol("Simpan profil", true) {
+            val h = host.text.toString().trim()
+            if (h.isEmpty()) { host.error = "Isi server"; return@tombol }
+            val baru = JSONObject()
+                .put("name", nama.text.toString().trim().ifEmpty { h })
+                .put("type", "socks5").put("host", h)
+                .put("port", port.text.toString().trim().ifEmpty { "824" })
+                .put("user", user.text.toString().trim()).put("pass", pass.text.toString())
+                .put("dns", dns[spin.selectedItemPosition].second)
+                .put("tls", tls.isChecked).put("udp", udp.isChecked)
+            val l = daftar()
+            val i = if (idx in l.indices) { l[idx] = baru; idx } else { l.add(baru); l.lastIndex }
+            simpan(l)
+            pakai(baru, i)
+            if (state != 0) sambung()
+            beranda()
+        }, lp(h = dp(52), top = 20))
 
-        val status = TextView(this).apply {
-            text = "● Siap terhubung"
-            textSize = 13f
-            setTextColor(Color.parseColor("#C9D1D9"))
-            background = roundBg("#1B2430", 12, "#3A475A")
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            gravity = Gravity.START
-        }
-
-        fun setStatus(msg: String, state: String) {
-            status.text = msg
-            when (state) {
-                "on" -> {
-                    status.setTextColor(Color.parseColor("#3FB950"))
-                    status.background = roundBg("#12261A", 12, "#2EA043")
-                }
-                "err" -> {
-                    status.setTextColor(Color.parseColor("#F85149"))
-                    status.background = roundBg("#2D1416", 12, "#CF222E")
-                }
-                else -> {
-                    status.setTextColor(Color.parseColor("#C9D1D9"))
-                    status.background = roundBg("#1B2430", 12, "#3A475A")
-                }
-            }
-        }
-
-        fun refreshSpinner(selectIdx: Int = 0) {
-            val names = if (profiles.isEmpty()) listOf("(Belum ada profil tersimpan)")
-                        else profiles.map {
-                            val t = it.optString("type", "socks5").uppercase()
-                            "${it.optString("name", "Proxy")} [$t]"
-                        }
-            profSpin.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
-            if (profiles.isNotEmpty()) profSpin.setSelection(selectIdx.coerceIn(0, profiles.lastIndex))
-        }
-        refreshSpinner()
-
-        profSpin.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            var firstLoad = true
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                if (firstLoad) { firstLoad = false; return }
-                if (profiles.isNotEmpty() && pos in profiles.indices) {
-                    val obj = profiles[pos]
-                    val t = obj.optString("type", "socks5")
-                    typeSpin.setSelection(proxyTypes.indexOfFirst { it.second == t }.coerceAtLeast(0))
-                    host.setText(obj.optString("host"))
-                    port.setText(obj.optString("port"))
-                    user.setText(obj.optString("user"))
-                    pass.setText(obj.optString("pass"))
-                    val d = obj.optString("dns", "")
-                    spin.setSelection(dns.indexOfFirst { it.second == d }.coerceAtLeast(0))
-                    profName.setText(obj.optString("name"))
-                    tlsSw.isChecked = obj.optBoolean("tls", false)
-                    udpSw.isChecked = obj.optBoolean("udp", true)
-                    setStatus("● Profil '${obj.optString("name")}' [${t.uppercase()}] dimuat", "idle")
-                }
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-
-        btnSaveProf.setOnClickListener {
-            val n = profName.text.toString().trim().ifEmpty { "${host.text}:${port.text}" }
-            val t = proxyTypes[typeSpin.selectedItemPosition].second
-            val obj = JSONObject().apply {
-                put("name", n)
-                put("type", t)
-                put("host", host.text.toString().trim())
-                put("port", port.text.toString().trim().ifEmpty { "824" })
-                put("user", user.text.toString().trim())
-                put("pass", pass.text.toString())
-                put("dns", dns[spin.selectedItemPosition].second)
-                put("tls", tlsSw.isChecked)
-                put("udp", udpSw.isChecked)
-            }
-            val existingIdx = profiles.indexOfFirst { it.optString("name").equals(n, true) }
-            val targetIdx = if (existingIdx >= 0) {
-                profiles[existingIdx] = obj; existingIdx
-            } else {
-                profiles.add(obj); profiles.lastIndex
-            }
-            saveProfiles(profiles)
-            refreshSpinner(targetIdx)
-            setStatus("● Profil '$n' [${t.uppercase()}] disimpan", "on")
-        }
-
-        btnDelProf.setOnClickListener {
-            if (profiles.isEmpty()) return@setOnClickListener
-            val idx = profSpin.selectedItemPosition
-            if (idx in profiles.indices) {
-                val removed = profiles.removeAt(idx).optString("name")
-                saveProfiles(profiles)
-                refreshSpinner(0)
-                setStatus("● Profil '$removed' dihapus", "idle")
-            }
-        }
-
-        fun makeBtn(t: String, bgHex: String, f: () -> Unit) = Button(this).apply {
-            text = t
-            isAllCaps = false
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(if (bgHex == "#FFB347") "#1A1206" else "#FFFFFF"))
-            background = roundBg(bgHex, 12)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            setOnClickListener { f() }
-        }
-
-        fun save() = p.edit()
-            .putString("type", proxyTypes[typeSpin.selectedItemPosition].second)
-            .putString("host", host.text.toString().trim())
-            .putString("port", port.text.toString().trim().ifEmpty { "824" })
-            .putString("user", user.text.toString().trim()).putString("pass", pass.text.toString())
-            .putString("dns", dns[spin.selectedItemPosition].second)
-            .putBoolean("tls", tlsSw.isChecked).putBoolean("udp", udpSw.isChecked).apply()
-
-        val btnToggle = ConnectButton(this)
-        var sesi = 0
-
-        fun cekIpOtomatis() {
-            val h = p.getString("host", "")!!
-            val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
-            val u = p.getString("user", "")!!
-            val pw = p.getString("pass", "")!!
-            val ini = ++sesi
-            thread {
-                val r = socksTest(h, pt, u, pw, p.getBoolean("tls", false))
-                runOnUiThread {
-                    if (ini != sesi) return@runOnUiThread
-                    val isErr = r.contains("gagal", true) || r.contains("error", true) ||
-                        r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
-                    btnToggle.state = if (isErr) 3 else 2
-                    setStatus(if (isErr) "● Gagal ($pt)\n$r" else "● Terhubung ($pt)\n$r", if (isErr) "err" else "on")
-                }
-            }
-        }
-
-        fun connect() {
-            try {
-                save()
-                val ask = VpnService.prepare(this)
-                if (ask != null) {
-                    startActivityForResult(ask, 1)
-                } else {
-                    startForegroundService(Intent(this, ProxyService::class.java))
-                    btnToggle.state = 1
-                    setStatus("● Menghubungkan ke ${host.text}:${port.text}\nMengecek IP aktif...", "on")
-                    cekIpOtomatis()
-                }
-            } catch (e: Exception) {
-                btnToggle.state = 0
-                setStatus("● Gagal saat CONNECT: ${e.javaClass.simpleName}: ${e.message}", "err")
-            }
-        }
-
-        btnToggle.setOnClickListener {
-            if (btnToggle.state != 0) {
-                sesi++
-                startService(Intent(this, ProxyService::class.java).setAction("stop"))
-                btnToggle.state = 0
-                setStatus("● Tunnel dihentikan", "idle")
-            } else {
-                connect()
-            }
-        }
-
-        onVpnOk = { connect() }
-        if (ProxyService.running) btnToggle.state = 2
-        root.addView(btnToggle, 2, LinearLayout.LayoutParams(dp(184), dp(184)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14)
-        })
-
-        // Row 2: IP BARU (kelipatan 10)
-        root.addView(makeBtn("IP BARU (Acak Port 10000–19990)", "#FFB347") {
-            val cleanUser = user.text.toString().trim().replace(Regex(";sessid\\.[^;]*"), "")
-            user.setText(cleanUser)
-            val newPort = (1000..1999).random() * 10
-            port.setText(newPort.toString())
-            connect()
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-        ).apply { topMargin = dp(10) })
-
-        // Row 3: TES PROXY
-        root.addView(makeBtn("TES PROXY", "#30363D") {
-            save(); setStatus("● Mengetes koneksi...", "idle")
-            val h = p.getString("host", "")!!; val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
-            val u = p.getString("user", "")!!; val pw = p.getString("pass", "")!!
-            thread {
-                val r = socksTest(h, pt, u, pw, p.getBoolean("tls", false))
-                runOnUiThread {
-                    val isErr = r.contains("gagal", true) || r.contains("error", true) ||
-                        r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
-                    setStatus("● $r", if (isErr) "err" else "on")
-                }
-            }
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
-        ).apply { topMargin = dp(10); bottomMargin = dp(14) })
-
-        // Status Box
-        root.addView(status, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
-
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#10161F"))
-            addView(root)
-        })
+        if (idx >= 0) v.addView(tombol("Hapus profil", false) {
+            val l = daftar()
+            l.removeAt(idx)
+            simpan(l)
+            if (state != 0) putus()
+            if (l.isEmpty()) p.edit().remove("host").apply() else pakai(l[0], 0)
+            beranda()
+        }, lp(h = dp(48)))
+        tampil(v)
     }
 
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        actionBar?.hide()
+        window.statusBarColor = warna("#10161F")
+        window.navigationBarColor = warna("#10161F")
+        if (ProxyService.running) { state = 2; pesan = "Tersambung" }
+        beranda()
+    }
+
+    override fun onResume() { super.onResume(); jam.post(ticker) }
+    override fun onPause() { jam.removeCallbacks(ticker); super.onPause() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (editing) beranda() else super.onBackPressed() }
+
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        if (req == 1 && res == RESULT_OK) onVpnOk()
+        if (req == 1 && res == RESULT_OK) sambung()
     }
 }
