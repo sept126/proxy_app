@@ -5,14 +5,12 @@ import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 
-fun socksTest(host: String, port: Int, user: String, pass: String): String {
+fun socksTest(host: String, port: Int, user: String, pass: String, tls: Boolean): String {
     var sock: Socket? = null
     return try {
         val targetHost = "ip-api.com"
         val targetPort = 80
-        sock = Socket()
-        sock.soTimeout = 15000
-        sock.connect(InetSocketAddress(host, port), 15000)
+        sock = bukaSoket(host, port, tls)
 
         val out = sock.getOutputStream()
         val inp = sock.getInputStream()

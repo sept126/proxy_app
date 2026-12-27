@@ -29,8 +29,10 @@ class ProxyService : VpnService() {
                 .addDnsServer(dns.ifEmpty { "198.18.0.2" })
                 .addDisallowedApplication(packageName)
             tun = b.establish() ?: error("Izin VPN ditolak")
-            if (dns.isNotEmpty()) relay = Relay(p.getString("host", "")!!, p.getString("port", "824")!!.toInt(),
-                p.getString("user", "")!!, p.getString("pass", "")!!, dns)
+            val tls = p.getBoolean("tls", false)
+            val udp = p.getBoolean("udp", true) && !tls
+            if (dns.isNotEmpty() || tls || !udp) relay = Relay(p.getString("host", "")!!, p.getString("port", "824")!!.toInt(),
+                p.getString("user", "")!!, p.getString("pass", "")!!, dns, tls, udp)
             var y = "tunnel:\n  mtu: 8500\nsocks5:\n  address: ${if (relay != null) "'127.0.0.1'" else q("host")}\n" +
                 "  port: ${relay?.localPort ?: p.getString("port", "824")!!.toInt()}\n  udp: 'udp'\n" +
                 (if (relay != null) "" else "  username: ${q("user")}\n  password: ${q("pass")}\n")

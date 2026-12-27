@@ -7,7 +7,8 @@ import kotlin.concurrent.thread
 
 // SOCKS5 lokal: TCP diteruskan ke proxy, DNS (UDP) diubah jadi DNS lewat TCP
 class Relay(private val host: String, private val port: Int, private val user: String,
-            private val pass: String, private val dns: String) : Closeable {
+            private val pass: String, private val dns: String,
+            private val tls: Boolean, private val udpOn: Boolean) : Closeable {
     private val server = ServerSocket(0, 256, InetAddress.getByName("127.0.0.1"))
     val localPort get() = server.localPort
     private val pool = Executors.newFixedThreadPool(8)
@@ -19,16 +20,41 @@ class Relay(private val host: String, private val port: Int, private val user: S
     private fun DataInputStream.read(n: Int) = ByteArray(n).also { readFully(it) }
 
     private fun upstream(): Socket {
-        val s = Socket()
+        val s = bukaSoket(host, port, tls)
         try {
-            s.connect(InetSocketAddress(host, port), 15000); s.soTimeout = 15000
             val i = DataInputStream(s.getInputStream()); val o = s.getOutputStream()
-            o.write(byteArrayOf(5, 1, 2)); check(i.read(2)[1].toInt() == 2)
-            val u = user.toByteArray(); val p = pass.toByteArray()
-            o.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p)
-            check(i.read(2)[1].toInt() == 0)
+            val m = if (user.isEmpty()) 0 else 2
+            o.write(byteArrayOf(5, 1, m.toByte())); check(i.read(2)[1].toInt() == m)
+            if (m == 2) {
+                val u = user.toByteArray(); val p = pass.toByteArray()
+                o.write(byteArrayOf(1, u.size.toByte()) + u + byteArrayOf(p.size.toByte()) + p)
+                check(i.read(2)[1].toInt() == 0)
+            }
             return s
         } catch (e: Exception) { s.close(); throw e }
+    }
+
+    // UDP ASSOCIATE ke server; balasannya diteruskan ke klien lokal
+    private fun asosiasi(lokal: DatagramSocket, klien: SocketAddress): Pair<Socket, DatagramSocket> {
+        val c = upstream()
+        try {
+            c.getOutputStream().write(byteArrayOf(5, 3, 0, 1, 0, 0, 0, 0, 0, 0))
+            val r = DataInputStream(c.getInputStream()).read(10)
+            check(r[1].toInt() == 0 && r[3].toInt() == 1)
+            var ip = InetAddress.getByAddress(r.copyOfRange(4, 8))
+            if (ip.isAnyLocalAddress) ip = c.inetAddress
+            val u = DatagramSocket()
+            u.connect(ip, ((r[8].toInt() and 255) shl 8) or (r[9].toInt() and 255))
+            c.soTimeout = 0
+            thread {
+                val buf = ByteArray(65535)
+                while (!u.isClosed) runCatching {
+                    val pk = DatagramPacket(buf, buf.size); u.receive(pk)
+                    lokal.send(DatagramPacket(buf, pk.length, klien))
+                }
+            }
+            return c to u
+        } catch (e: Exception) { c.close(); throw e }
     }
 
     private fun handle(c: Socket) = runCatching {
@@ -51,24 +77,32 @@ class Relay(private val host: String, private val port: Int, private val user: S
     private fun udp(i: InputStream, o: OutputStream) {
         val d = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
         o.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, (d.localPort shr 8).toByte(), d.localPort.toByte()))
+        var naik: Pair<Socket, DatagramSocket>? = null
         thread {
-            val buf = ByteArray(4096)
+            val buf = ByteArray(65535)
+            var gagal = false
             while (!d.isClosed) runCatching {
                 val pk = DatagramPacket(buf, buf.size); d.receive(pk)
                 val m = buf.copyOf(pk.length)
                 val h = when (m[3].toInt()) { 1 -> 10; 4 -> 22; else -> 7 + (m[4].toInt() and 255) }
                 val dport = ((m[h - 2].toInt() and 255) shl 8) or (m[h - 1].toInt() and 255)
-                if (dport == 53) {
+                if (dport == 53 && dns.isNotEmpty()) {
                     val from = pk.socketAddress
                     pool.execute { runCatching {
                         val r = m.copyOf(h) + query(m.copyOfRange(h, m.size))
                         d.send(DatagramPacket(r, r.size, from))
                     } }
+                } else if (udpOn && !gagal) {
+                    if (naik == null) naik = runCatching { asosiasi(d, pk.socketAddress) }
+                        .onFailure { gagal = true }.getOrNull()
+                    naik?.second?.send(DatagramPacket(m, m.size))
                 }
+                Unit
             }
         }
         runCatching { while (i.read() >= 0) {} }
         d.close()
+        naik?.let { it.first.close(); it.second.close() }
     }
 
     private fun query(q: ByteArray): ByteArray {

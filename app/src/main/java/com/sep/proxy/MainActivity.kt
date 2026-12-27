@@ -203,6 +203,17 @@ class MainActivity : Activity() {
         val user = field("user", "Username", "login__cr.ye")
         val pass = field("pass", "Password", "Password proxy", "", true)
 
+        val lihat = CheckBox(this).apply {
+            text = "Tampilkan password"
+            textSize = 12f
+            setTextColor(Color.parseColor("#A7B4C6"))
+            setOnCheckedChangeListener { _, on ->
+                pass.inputType = if (on) 145 else 129
+                pass.setSelection(pass.text.length)
+            }
+        }
+        card.addView(lihat)
+
         card.addView(TextView(this).apply {
             text = "DNS Server"
             textSize = 12f
@@ -217,6 +228,18 @@ class MainActivity : Activity() {
         card.addView(wrapSpinner(spin), LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
         ))
+        fun sakelar(t: String, k: String, def: Boolean) = Switch(this).apply {
+            text = t
+            textSize = 13f
+            setTextColor(Color.parseColor("#EEF2F7"))
+            isChecked = p.getBoolean(k, def)
+            setPadding(0, dp(10), 0, 0)
+            card.addView(this)
+        }
+        val tlsSw = sakelar("TLS (server harus mendukung)", "tls", false)
+        val udpSw = sakelar("UDP (tidak bisa bersama TLS)", "udp", true)
+        udpSw.isEnabled = !tlsSw.isChecked
+        tlsSw.setOnCheckedChangeListener { _, on -> udpSw.isEnabled = !on }
         root.addView(card)
 
         // Spacer
@@ -275,6 +298,8 @@ class MainActivity : Activity() {
                     val d = obj.optString("dns", "")
                     spin.setSelection(dns.indexOfFirst { it.second == d }.coerceAtLeast(0))
                     profName.setText(obj.optString("name"))
+                    tlsSw.isChecked = obj.optBoolean("tls", false)
+                    udpSw.isChecked = obj.optBoolean("udp", true)
                     setStatus("● Profil '${obj.optString("name")}' [${t.uppercase()}] dimuat", "idle")
                 }
             }
@@ -292,6 +317,8 @@ class MainActivity : Activity() {
                 put("user", user.text.toString().trim())
                 put("pass", pass.text.toString())
                 put("dns", dns[spin.selectedItemPosition].second)
+                put("tls", tlsSw.isChecked)
+                put("udp", udpSw.isChecked)
             }
             val existingIdx = profiles.indexOfFirst { it.optString("name").equals(n, true) }
             val targetIdx = if (existingIdx >= 0) {
@@ -331,7 +358,8 @@ class MainActivity : Activity() {
             .putString("host", host.text.toString().trim())
             .putString("port", port.text.toString().trim().ifEmpty { "824" })
             .putString("user", user.text.toString().trim()).putString("pass", pass.text.toString())
-            .putString("dns", dns[spin.selectedItemPosition].second).apply()
+            .putString("dns", dns[spin.selectedItemPosition].second)
+            .putBoolean("tls", tlsSw.isChecked).putBoolean("udp", udpSw.isChecked).apply()
 
         val btnToggle = ConnectButton(this)
         var sesi = 0
@@ -343,7 +371,7 @@ class MainActivity : Activity() {
             val pw = p.getString("pass", "")!!
             val ini = ++sesi
             thread {
-                val r = socksTest(h, pt, u, pw)
+                val r = socksTest(h, pt, u, pw, p.getBoolean("tls", false))
                 runOnUiThread {
                     if (ini != sesi) return@runOnUiThread
                     val isErr = r.contains("gagal", true) || r.contains("error", true) ||
@@ -406,7 +434,7 @@ class MainActivity : Activity() {
             val h = p.getString("host", "")!!; val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
             val u = p.getString("user", "")!!; val pw = p.getString("pass", "")!!
             thread {
-                val r = socksTest(h, pt, u, pw)
+                val r = socksTest(h, pt, u, pw, p.getBoolean("tls", false))
                 runOnUiThread {
                     val isErr = r.contains("gagal", true) || r.contains("error", true) ||
                         r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
