@@ -21,8 +21,8 @@ class ConnectButton(context: Context) : View(context) {
             field = v
             anim.cancel()
             t = 0f
-            if (v == 1 || v == 2) {
-                anim.duration = if (v == 1) 900L else 1800L
+            if (v == 1 || v == 2 || v == 4) {
+                anim.duration = if (v != 2) 900L else 1800L
                 anim.start()
             }
             contentDescription = label()
@@ -31,7 +31,13 @@ class ConnectButton(context: Context) : View(context) {
 
     init { isClickable = true; isFocusable = true; contentDescription = label() }
 
-    private fun label() = when (state) { 0 -> "Sambungkan"; 1 -> "Batalkan"; else -> "Putuskan" }
+    private fun label() = when (state) { 0 -> "Sambungkan"; 1 -> "Batalkan"; 4 -> "Memutuskan…"; else -> "Putuskan" }
+
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        val skala = if (pressed) 0.92f else 1f
+        animate().scaleX(skala).scaleY(skala).setDuration(120).start()
+    }
 
     override fun onDraw(c: Canvas) {
         val x = width / 2f
@@ -44,7 +50,7 @@ class ConnectButton(context: Context) : View(context) {
         if (state == 2) paint.alpha = (255 - 140 * wave).toInt()
         c.drawCircle(x, y, if (state == 2) r + 4 * d * wave else r, paint)
         paint.alpha = 255
-        if (state == 1) {
+        if (state == 1 || state == 4) {
             paint.color = Color.parseColor("#FFB347")
             c.drawArc(x - r, y - r, x + r, y + r, t * 360f - 90f, 90f, false, paint)
         }

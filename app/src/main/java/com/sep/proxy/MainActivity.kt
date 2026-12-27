@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         val tls = p.getBoolean("tls", false)
         thread {
             val r = socksTest(h, pt, u, pw, tls)
+            if (menyambung) Thread.sleep(1200)
             runOnUiThread {
                 if (ini != sesi) return@runOnUiThread
                 if (menyambung) atur(if (r.startsWith("IP Aktif")) 2 else 3, r) else status?.text = r
@@ -120,7 +121,9 @@ class MainActivity : Activity() {
     private fun putus() {
         sesi++
         startService(Intent(this, ProxyService::class.java).setAction("stop"))
-        atur(0, "Terputus")
+        atur(4, "Memutuskan…")
+        val ini = sesi
+        jam.postDelayed({ if (ini == sesi && state == 4) atur(0, "Terputus") }, 900)
     }
 
     private fun beranda() {
@@ -129,7 +132,7 @@ class MainActivity : Activity() {
         v.addView(judul("Dying Proxy"))
         val b = ConnectButton(this)
         b.state = state
-        b.setOnClickListener { if (state == 0) sambung() else putus() }
+        b.setOnClickListener { if (state == 0) sambung() else if (state != 4) putus() }
         btn = b
         v.addView(b, lp(dp(184), dp(184), 24).apply { gravity = Gravity.CENTER_HORIZONTAL })
         val st = label(pesan, 12f, "#A7B4C6").apply { gravity = Gravity.CENTER }
