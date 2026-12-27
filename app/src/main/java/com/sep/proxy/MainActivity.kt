@@ -23,7 +23,7 @@ class MainActivity : Activity() {
 
     private val proxyTypes = listOf("SOCKS5" to "socks5", "HTTP" to "http", "HTTPS" to "https", "SOCKS4" to "socks4")
 
-    private var isConnected = false
+    private var onVpnOk: () -> Unit = {}
 
     private fun dp(v: Int) = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
@@ -38,7 +38,7 @@ class MainActivity : Activity() {
     // Wrapper Spinner supaya tanda panah ▾ selalu terlihat jelas
     private fun wrapSpinner(spin: Spinner): FrameLayout {
         val wrap = FrameLayout(this).apply {
-            background = roundBg("#0F1117", 10, "#2E3444")
+            background = roundBg("#10161F", 10, "#3A475A")
         }
         spin.background = null
         spin.setPadding(dp(8), dp(2), dp(28), dp(2))
@@ -48,7 +48,7 @@ class MainActivity : Activity() {
         val arrow = TextView(this).apply {
             text = "▾"
             textSize = 18f
-            setTextColor(Color.parseColor("#9DA7B3"))
+            setTextColor(Color.parseColor("#A7B4C6"))
             gravity = Gravity.CENTER
             setPadding(0, 0, dp(12), 0)
             isClickable = false
@@ -62,13 +62,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        window.statusBarColor = Color.parseColor("#0F1117")
-        window.navigationBarColor = Color.parseColor("#0F1117")
+        window.statusBarColor = Color.parseColor("#10161F")
+        window.navigationBarColor = Color.parseColor("#10161F")
 
         val p = getSharedPreferences("p", MODE_PRIVATE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F1117"))
+            setBackgroundColor(Color.parseColor("#10161F"))
             setPadding(dp(18), dp(28), dp(18), dp(24))
         }
 
@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply {
             text = "SOCKS5 Tunnel • Multi-Proxy • Port Kelipatan 10"
             textSize = 12f
-            setTextColor(Color.parseColor("#8B949E"))
+            setTextColor(Color.parseColor("#A7B4C6"))
             setPadding(0, dp(2), 0, dp(14))
         })
 
@@ -103,14 +103,14 @@ class MainActivity : Activity() {
         // Profile selector card
         val profCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg("#1A1D26", 16, "#2A2F3D")
+            background = roundBg("#1B2430", 16, "#3A475A")
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         profCard.addView(TextView(this).apply {
             text = "Profil Tersimpan"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#9DA7B3"))
+            setTextColor(Color.parseColor("#A7B4C6"))
             setPadding(dp(2), 0, 0, dp(6))
         })
         val profSpin = Spinner(this)
@@ -128,7 +128,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             textSize = 13f
             setSingleLine()
-            background = roundBg("#0F1117", 10, "#2E3444")
+            background = roundBg("#10161F", 10, "#3A475A")
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         fun miniBtn(t: String, bgHex: String, f: () -> Unit) = Button(this).apply {
@@ -136,13 +136,13 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor(if (bgHex == "#FFB347") "#1A1206" else "#FFFFFF"))
             background = roundBg(bgHex, 10)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener { f() }
         }
         profRow.addView(profName, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
-        val btnSaveProf = miniBtn("+ Simpan", "#1F6FEB") {}
+        val btnSaveProf = miniBtn("+ Simpan", "#FFB347") {}
         val btnDelProf = miniBtn("Hapus", "#6E2329") {}
         profRow.addView(btnSaveProf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)).apply { rightMargin = dp(6) })
         profRow.addView(btnDelProf, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
@@ -154,7 +154,7 @@ class MainActivity : Activity() {
         // Card container for inputs
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundBg("#1A1D26", 16, "#2A2F3D")
+            background = roundBg("#1B2430", 16, "#3A475A")
             setPadding(dp(16), dp(12), dp(16), dp(16))
         }
 
@@ -163,7 +163,7 @@ class MainActivity : Activity() {
             text = "Tipe Proxy"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#9DA7B3"))
+            setTextColor(Color.parseColor("#A7B4C6"))
             setPadding(dp(2), dp(2), 0, dp(4))
         })
         val typeSpin = Spinner(this).apply {
@@ -179,7 +179,7 @@ class MainActivity : Activity() {
                 text = label
                 textSize = 12f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#9DA7B3"))
+                setTextColor(Color.parseColor("#A7B4C6"))
                 setPadding(dp(2), dp(8), 0, dp(4))
             })
             return EditText(this).also {
@@ -190,7 +190,7 @@ class MainActivity : Activity() {
                 it.setSingleLine()
                 it.setText(p.getString(k, def))
                 if (isPass) it.inputType = 129
-                it.background = roundBg("#0F1117", 10, "#2E3444")
+                it.background = roundBg("#10161F", 10, "#3A475A")
                 it.setPadding(dp(12), dp(11), dp(12), dp(11))
                 card.addView(it, LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             text = "DNS Server"
             textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#9DA7B3"))
+            setTextColor(Color.parseColor("#A7B4C6"))
             setPadding(dp(2), dp(10), 0, dp(4))
         })
         val spin = Spinner(this).apply {
@@ -226,7 +226,7 @@ class MainActivity : Activity() {
             text = "● Siap terhubung"
             textSize = 13f
             setTextColor(Color.parseColor("#C9D1D9"))
-            background = roundBg("#1A1D26", 12, "#2A2F3D")
+            background = roundBg("#1B2430", 12, "#3A475A")
             setPadding(dp(14), dp(12), dp(14), dp(12))
             gravity = Gravity.START
         }
@@ -244,7 +244,7 @@ class MainActivity : Activity() {
                 }
                 else -> {
                     status.setTextColor(Color.parseColor("#C9D1D9"))
-                    status.background = roundBg("#1A1D26", 12, "#2A2F3D")
+                    status.background = roundBg("#1B2430", 12, "#3A475A")
                 }
             }
         }
@@ -320,7 +320,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor(if (bgHex == "#FFB347") "#1A1206" else "#FFFFFF"))
             background = roundBg(bgHex, 12)
             setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener { f() }
@@ -333,29 +333,22 @@ class MainActivity : Activity() {
             .putString("user", user.text.toString().trim()).putString("pass", pass.text.toString())
             .putString("dns", dns[spin.selectedItemPosition].second).apply()
 
-        val btnToggle = makeBtn("CONNECT", "#1F883D") {}
-
-        fun updateToggleUi(connected: Boolean) {
-            isConnected = connected
-            if (connected) {
-                btnToggle.text = "DISCONNECT"
-                btnToggle.background = roundBg("#CF222E", 12)
-            } else {
-                btnToggle.text = "CONNECT"
-                btnToggle.background = roundBg("#1F883D", 12)
-            }
-        }
+        val btnToggle = ConnectButton(this)
+        var sesi = 0
 
         fun cekIpOtomatis() {
             val h = p.getString("host", "")!!
             val pt = p.getString("port", "")!!.toIntOrNull() ?: 824
             val u = p.getString("user", "")!!
             val pw = p.getString("pass", "")!!
+            val ini = ++sesi
             thread {
                 val r = socksTest(h, pt, u, pw)
                 runOnUiThread {
+                    if (ini != sesi) return@runOnUiThread
                     val isErr = r.contains("gagal", true) || r.contains("error", true) ||
                         r.contains("null", true) || r.contains("ditolak", true) || r.contains("kode SOCKS5", true)
+                    btnToggle.state = if (isErr) 3 else 2
                     setStatus(if (isErr) "● Gagal ($pt)\n$r" else "● Terhubung ($pt)\n$r", if (isErr) "err" else "on")
                 }
             }
@@ -369,33 +362,35 @@ class MainActivity : Activity() {
                     startActivityForResult(ask, 1)
                 } else {
                     startForegroundService(Intent(this, ProxyService::class.java))
-                    updateToggleUi(true)
-                    setStatus("● Terhubung ke ${host.text}:${port.text}\nMengecek IP aktif...", "on")
+                    btnToggle.state = 1
+                    setStatus("● Menghubungkan ke ${host.text}:${port.text}\nMengecek IP aktif...", "on")
                     cekIpOtomatis()
                 }
             } catch (e: Exception) {
-                updateToggleUi(false)
+                btnToggle.state = 0
                 setStatus("● Gagal saat CONNECT: ${e.javaClass.simpleName}: ${e.message}", "err")
             }
         }
 
         btnToggle.setOnClickListener {
-            if (isConnected) {
+            if (btnToggle.state != 0) {
+                sesi++
                 startService(Intent(this, ProxyService::class.java).setAction("stop"))
-                updateToggleUi(false)
+                btnToggle.state = 0
                 setStatus("● Tunnel dihentikan", "idle")
             } else {
                 connect()
             }
         }
 
-        // Row 1: Single Toggle Button (CONNECT / DISCONNECT)
-        root.addView(btnToggle, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-        ))
+        onVpnOk = { connect() }
+        if (ProxyService.running) btnToggle.state = 2
+        root.addView(btnToggle, 2, LinearLayout.LayoutParams(dp(184), dp(184)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14)
+        })
 
         // Row 2: IP BARU (kelipatan 10)
-        root.addView(makeBtn("IP BARU (Acak Port 10000–19990)", "#1F6FEB") {
+        root.addView(makeBtn("IP BARU (Acak Port 10000–19990)", "#FFB347") {
             val cleanUser = user.text.toString().trim().replace(Regex(";sessid\\.[^;]*"), "")
             user.setText(cleanUser)
             val newPort = (1000..1999).random() * 10
@@ -428,12 +423,12 @@ class MainActivity : Activity() {
         ))
 
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0F1117"))
+            setBackgroundColor(Color.parseColor("#10161F"))
             addView(root)
         })
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
-        if (req == 1 && res == RESULT_OK) startForegroundService(Intent(this, ProxyService::class.java))
+        if (req == 1 && res == RESULT_OK) onVpnOk()
     }
 }
