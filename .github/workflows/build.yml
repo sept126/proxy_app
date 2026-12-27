@@ -10,6 +10,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
       - run: git clone --recursive --depth 1 https://github.com/heiher/hev-socks5-tunnel app/src/main/jni/hev-socks5-tunnel
+      - run: echo "$KS" | base64 -d > app.jks
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
       - run: gradle assembleDebug
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: app/build/outputs/apk/debug/*.apk }

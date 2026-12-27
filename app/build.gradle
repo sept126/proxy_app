@@ -3,9 +3,17 @@ android {
     namespace 'com.sep.proxy'
     compileSdk 35
     ndkVersion '27.2.12479018'
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('app.jks')
+            storePassword System.getenv('KS_PASS')
+            keyAlias 'app'
+            keyPassword System.getenv('KS_PASS')
+        }
+    }
     defaultConfig {
         applicationId 'com.sep.proxy'
-        minSdk 26; targetSdk 33; versionCode 1; versionName '1.0'
+        minSdk 26; targetSdk 33; versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()); versionName '1.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     externalNativeBuild { ndkBuild { path 'src/main/jni/hev-socks5-tunnel/Android.mk' } }
