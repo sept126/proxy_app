@@ -292,15 +292,16 @@ class MainActivity : Activity() {
                 k.readTimeout = 15000
                 val a = JSONArray(k.getInputStream().bufferedReader().use { it.readText() })
                 (0 until a.length()).map { a.getJSONObject(it) }
-                    .filter { !it.optString("ip").contains(':') && it.optDouble("reliability") >= 0.99 }
+                    .filter { !it.optString("ip").contains(':') }
+                    .sortedByDescending { it.optDouble("reliability") }
                     .take(30)
-                    .map { it.getString("ip") to it.optString("as_org") }
+                    .map { it.getString("ip") to "${it.optString("as_org")} · ${(it.optDouble("reliability") * 100).toInt()}%" }
             }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 val l = hasil.getOrNull()
                 if (l.isNullOrEmpty()) {
-                    Toast.makeText(this, "DNS tidak didapat untuk negara ini", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "DNS tidak didapat: ${hasil.exceptionOrNull()?.message ?: "daftar kosong"}", Toast.LENGTH_LONG).show()
                 } else {
                     android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Pilih DNS")
                         .setItems(l.map { "${it.first}\n${it.second}" }.toTypedArray()) { _, i -> isi.setText(l[i].first) }
