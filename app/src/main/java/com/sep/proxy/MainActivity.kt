@@ -237,16 +237,32 @@ class MainActivity : Activity() {
             background.setTint(warna("#A7B4C6"))
         }
         v.addView(spin, lp(h = dp(48), top = 4))
+        val lama = o.optString("dns")
+        val custom = isian("DNS custom", if (dns.any { it.second == lama }) "" else lama)
+
+        v.addView(tombol("Cari DNS per negara", false) {
+            val id = java.util.Locale("id")
+            val negara = java.util.Locale.getISOCountries()
+                .map { java.util.Locale("", it).getDisplayCountry(id) to it.lowercase() }
+                .sortedBy { it.first }
+            android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Pilih negara")
+                .setItems(negara.map { it.first }.toTypedArray()) { _, i -> ambilDns(negara[i].second, custom) }
+                .show()
+        }.apply { (background as GradientDrawable).setStroke(dp(2), warna("#FFB347")) }, lp(h = dp(48)))
 
         v.addView(tombol("Simpan profil", true) {
             val h = host.text.toString().trim()
             if (h.isEmpty()) { host.error = "Isi server"; return@tombol }
+            val ip = custom.text.toString().trim()
+            if (ip.isNotEmpty() && !ip.matches(Regex("""(\d{1,3}\.){3}\d{1,3}"""))) {
+                custom.error = "Isi alamat IPv4"; return@tombol
+            }
             val baru = JSONObject()
                 .put("name", nama.text.toString().trim().ifEmpty { h })
                 .put("type", "socks5").put("host", h)
                 .put("port", port.text.toString().trim().ifEmpty { "824" })
                 .put("user", user.text.toString().trim()).put("pass", pass.text.toString())
-                .put("dns", dns[spin.selectedItemPosition].second)
+                .put("dns", ip.ifEmpty { dns[spin.selectedItemPosition].second })
                 .put("tls", tls.isChecked).put("udp", udp.isChecked)
             val l = daftar()
             val i = if (idx in l.indices) { l[idx] = baru; idx } else { l.add(baru); l.lastIndex }
@@ -265,6 +281,33 @@ class MainActivity : Activity() {
             beranda()
         }, lp(h = dp(48)))
         tampil(v)
+    }
+
+    private fun ambilDns(cc: String, isi: EditText) {
+        Toast.makeText(this, "Mengambil daftar DNS…", Toast.LENGTH_SHORT).show()
+        thread {
+            val hasil = runCatching {
+                val k = java.net.URL("https://public-dns.info/nameserver/$cc.json").openConnection()
+                k.connectTimeout = 15000
+                k.readTimeout = 15000
+                val a = JSONArray(k.getInputStream().bufferedReader().use { it.readText() })
+                (0 until a.length()).map { a.getJSONObject(it) }
+                    .filter { !it.optString("ip").contains(':') && it.optDouble("reliability") >= 0.99 }
+                    .take(30)
+                    .map { it.getString("ip") to it.optString("as_org") }
+            }
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                val l = hasil.getOrNull()
+                if (l.isNullOrEmpty()) {
+                    Toast.makeText(this, "DNS tidak didapat untuk negara ini", Toast.LENGTH_LONG).show()
+                } else {
+                    android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Pilih DNS")
+                        .setItems(l.map { "${it.first}\n${it.second}" }.toTypedArray()) { _, i -> isi.setText(l[i].first) }
+                        .show()
+                }
+            }
+        }
     }
 
     override fun onCreate(s: Bundle?) {
