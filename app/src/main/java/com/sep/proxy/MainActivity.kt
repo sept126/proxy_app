@@ -147,19 +147,37 @@ class MainActivity : Activity() {
         return kandidat.firstOrNull()?.let { it to false }
     }
 
-    private fun sinkronDnsAutoSebelumSambung() {
-        val autoAktif = p.getBoolean("dns_auto", false)
-        val cc = p.getString("dns_cc", "").orEmpty().trim()
-        if (!autoAktif || cc.isEmpty()) return
-        val ip = p.getString("dns", "").orEmpty().trim()
-        if (ip.isNotEmpty() && cekDnsAktif(ip)) return
-        val top = ambilDnsAktifTeratas(cc) ?: return
-        p.edit().putString("dns", top).apply()
-        val l = daftar()
-        val idx = p.getInt("aktif_idx", -1)
-        if (idx in l.indices) {
-            l[idx].put("dns", top).put("dns_auto", true)
-            simpan(l)
+    private fun sinkronDnsAutoSebelumSambung(onDone: (String) -> Unit) {
+        thread {
+            val autoAktif = p.getBoolean("dns_auto", false)
+            val cc = p.getString("dns_cc", "").orEmpty().trim()
+            val currentDns = p.getString("dns", "").orEmpty().trim()
+            val info = if (!autoAktif || cc.isEmpty()) {
+                currentDns.ifEmpty { "default" }
+            } else {
+                val aktif = currentDns.isNotEmpty() && cekDnsAktif(currentDns)
+                if (aktif) {
+                    "$currentDns · aktif"
+                } else {
+                    val res = ambilDnsAktifTeratas(cc)
+                    val top = res?.first.orEmpty()
+                    if (top.isNotEmpty()) {
+                        p.edit().putString("dns", top).apply()
+                        val l = daftar()
+                        val idx = p.getInt("aktif_idx", -1)
+                        if (idx in l.indices) {
+                            l[idx].put("dns", top).put("dns_auto", true)
+                            simpan(l)
+                        }
+                        "$top · auto"
+                    } else {
+                        currentDns.ifEmpty { "default" }
+                    }
+                }
+            }
+            runOnUiThread {
+                if (!isFinishing) onDone(info)
+            }
         }
     }
 
