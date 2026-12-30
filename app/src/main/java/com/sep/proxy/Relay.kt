@@ -112,7 +112,7 @@ class Relay(private val host: String, private val port: Int, private val user: S
         repeat(2) {
             try {
                 val s = conn.get()?.takeIf { !it.isClosed } ?: upstream().also { s ->
-                    val ip = InetAddress.getByName(dns).address
+                    val ip = InetAddress.getAllByName(dns).first { it is java.net.Inet4Address }.address
                     s.getOutputStream().write(byteArrayOf(5, 1, 0, 1) + ip + byteArrayOf(0, 53))
                     check(DataInputStream(s.getInputStream()).read(10)[1].toInt() == 0)
                     conn.set(s)

@@ -26,7 +26,7 @@ class ProxyService : VpnService() {
             val b = Builder().setSession("Sep Proxy").setMtu(8500)
                 .addAddress("198.18.0.1", 32).addRoute("0.0.0.0", 0)
                 .addAddress("fc00::1", 128).addRoute("::", 0)
-                .addDnsServer(dns.ifEmpty { "198.18.0.2" })
+                .addDnsServer(if (dns.isEmpty()) "198.18.0.2" else if (dns.matches(Regex("[0-9.]+"))) dns else "1.1.1.1")
                 .addDisallowedApplication(packageName)
             tun = b.establish() ?: error("Izin VPN ditolak")
             val tls = p.getBoolean("tls", false)

@@ -254,7 +254,7 @@ class MainActivity : Activity() {
             val h = host.text.toString().trim()
             if (h.isEmpty()) { host.error = "Isi server"; return@tombol }
             val ip = custom.text.toString().trim()
-            if (ip.isNotEmpty() && !ip.matches(Regex("""(\d{1,3}\.){3}\d{1,3}"""))) {
+            if (ip.isNotEmpty() && !ip.matches(Regex("""[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"""))) {
                 custom.error = "Isi alamat IPv4"; return@tombol
             }
             val baru = JSONObject()
