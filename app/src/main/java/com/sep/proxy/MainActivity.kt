@@ -501,7 +501,7 @@ class MainActivity : Activity() {
                     dlg.dismiss()
                 }
 
-                val footer = baris().apply { topMargin = dp(12) }
+                val footer = baris().apply { layoutParams = lp(top = 12) }
                 val autoBtn = tombol("Auto-Top DNS", true) {
                     Toast.makeText(this, "Mengecek DNS aktif…", Toast.LENGTH_SHORT).show()
                     thread {
