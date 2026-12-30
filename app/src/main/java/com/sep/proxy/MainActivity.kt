@@ -435,7 +435,7 @@ class MainActivity : Activity() {
 
                 var tampilList = semua.toMutableList()
                 val statusProbe = mutableMapOf<String, String>()
-                val currentIp = isi.text.toString().trim()
+                var currentIp = isi.text.toString().trim()
 
                 val adapter = object : BaseAdapter() {
                     override fun getCount() = tampilList.size
@@ -502,7 +502,8 @@ class MainActivity : Activity() {
                 }
 
                 val footer = baris().apply { layoutParams = lp(top = 12) }
-                val autoBtn = tombol("Auto-Top DNS", true) {
+                val autoBtn = tombol("Auto-Top DNS", true) {}
+                autoBtn.setOnClickListener {
                     Toast.makeText(this, "Mengecek DNS aktif…", Toast.LENGTH_SHORT).show()
                     thread {
                         val terpilih = semua.firstOrNull { cand ->
@@ -514,8 +515,9 @@ class MainActivity : Activity() {
                             if (isFinishing) return@runOnUiThread
                             isi.setText(terpilih.ip)
                             p.edit().putString("dns", terpilih.ip).putString("dns_cc", cc).putBoolean("dns_auto", true).apply()
+                            currentIp = terpilih.ip
+                            autoBtn.text = "Cek Ulang"
                             adapter.notifyDataSetChanged()
-                            dlg.dismiss()
                         }
                     }
                 }
