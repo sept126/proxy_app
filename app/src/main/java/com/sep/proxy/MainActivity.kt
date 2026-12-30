@@ -350,7 +350,7 @@ class MainActivity : Activity() {
             simpan(l)
             pakai(baru, i)
             if (baru.optString("dns").isBlank()) {
-                p.edit().remove("dns").remove("dns_cc").put("dns_auto", false).apply()
+                p.edit().remove("dns").remove("dns_cc").putBoolean("dns_auto", false).apply()
             }
             if (state != 0) sambung()
             beranda()
