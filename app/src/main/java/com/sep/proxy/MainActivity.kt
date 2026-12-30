@@ -147,32 +147,19 @@ class MainActivity : Activity() {
         return kandidat.firstOrNull()?.let { it to false }
     }
 
-    private fun sinkronDnsAutoSebelumSambung(onDone: (String) -> Unit) {
-        val auto = p.getBoolean("dns_auto", false)
+    private fun sinkronDnsAutoSebelumSambung() {
+        val autoAktif = p.getBoolean("dns_auto", false)
         val cc = p.getString("dns_cc", "").orEmpty().trim()
-        val fallback = p.getString("dns", "").orEmpty().trim()
-        if (!auto || cc.isEmpty()) {
-            onDone(fallback)
-            return
-        }
-        thread {
-            val hasil = runCatching { ambilDnsAktifTeratas(cc) }.getOrNull()
-            val ipDipakai = hasil?.first?.takeIf { it.isNotBlank() } ?: fallback
-            if (ipDipakai.isNotBlank()) {
-                p.edit().putString("dns", ipDipakai).apply()
-                val idx = p.getInt("sel", -1)
-                val list = daftar()
-                if (idx in list.indices) {
-                    list[idx].put("dns", ipDipakai)
-                    simpan(list)
-                }
-            }
-            val info = when {
-                hasil == null -> "Fallback DNS: $ipDipakai"
-                hasil.second -> "DNS aktif: ${hasil.first}"
-                else -> "DNS top (cek gagal): ${hasil.first}"
-            }
-            runOnUiThread { onDone(info) }
+        if (!autoAktif || cc.isEmpty()) return
+        val ip = p.getString("dns", "").orEmpty().trim()
+        if (ip.isNotEmpty() && cekDnsAktif(ip)) return
+        val top = ambilDnsAktifTeratas(cc) ?: return
+        p.edit().putString("dns", top).apply()
+        val l = daftar()
+        val idx = p.getInt("aktif_idx", -1)
+        if (idx in l.indices) {
+            l[idx].put("dns", top).put("dns_auto", true)
+            simpan(l)
         }
     }
 
