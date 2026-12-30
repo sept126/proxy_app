@@ -339,7 +339,12 @@ class MainActivity : Activity() {
                 .put("port", port.text.toString().trim().ifEmpty { "824" })
                 .put("user", user.text.toString().trim()).put("pass", pass.text.toString())
                 .put("dns", ip.ifEmpty { dns[spin.selectedItemPosition].second })
-                .let { obj -> if (ip.isEmpty() && spin.selectedItemPosition == 0) obj.remove("dns_cc").put("dns_auto", false) else obj }
+                .apply {
+                    if (ip.isEmpty() && spin.selectedItemPosition == 0) {
+                        remove("dns_cc")
+                        put("dns_auto", false)
+                    }
+                }
                 .put("dns_cc", p.getString("dns_cc", ""))
                 .put("dns_auto", ip.isEmpty() && !p.getString("dns_cc", "").isNullOrBlank())
                 .put("tls", tls.isChecked).put("udp", udp.isChecked)
@@ -347,6 +352,9 @@ class MainActivity : Activity() {
             val i = if (idx in l.indices) { l[idx] = baru; idx } else { l.add(baru); l.lastIndex }
             simpan(l)
             pakai(baru, i)
+            if (baru.optString("dns").isBlank()) {
+                p.edit().remove("dns").remove("dns_cc").put("dns_auto", false).apply()
+            }
             if (state != 0) sambung()
             beranda()
         }, lp(h = dp(52), top = 20))
