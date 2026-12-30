@@ -80,7 +80,8 @@ class MainActivity : Activity() {
     private fun simpan(l: List<JSONObject>) = p.edit().putString("profiles", JSONArray(l).toString()).apply()
     private fun pakai(o: JSONObject, i: Int) {
         val e = p.edit().putInt("sel", i)
-        listOf("type", "host", "port", "user", "pass", "dns").forEach { e.putString(it, o.optString(it)) }
+        listOf("type", "host", "port", "user", "pass", "dns", "dns_cc").forEach { e.putString(it, o.optString(it)) }
+        e.putBoolean("dns_auto", o.optBoolean("dns_auto", true))
         e.putBoolean("tls", o.optBoolean("tls", false)).putBoolean("udp", o.optBoolean("udp", true)).apply()
     }
 
@@ -107,14 +108,83 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun cekDnsAktif(ip: String, timeoutMs: Int = 1500): Boolean = runCatching {
+        java.net.DatagramSocket().use { sock ->
+            sock.soTimeout = timeoutMs
+            val addr = java.net.InetAddress.getByName(ip)
+            val txid = byteArrayOf(0x12, 0x34)
+            val pkt = txid + byteArrayOf(
+                0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                7, *'e'.code.toByte(), *'x'.code.toByte(), *'a'.code.toByte(), *'m'.code.toByte(),
+                *'p'.code.toByte(), *'l'.code.toByte(), *'e'.code.toByte(),
+                3, *'c'.code.toByte(), *'o'.code.toByte(), *'m'.code.toByte(),
+                0x00, 0x00, 0x01, 0x00, 0x01
+            )
+            sock.send(java.net.DatagramPacket(pkt, pkt.size, addr, 53))
+            val buf = ByteArray(512)
+            val resp = java.net.DatagramPacket(buf, buf.size)
+            sock.receive(resp)
+            resp.length >= 12 && buf[0] == txid[0] && buf[1] == txid[1] && (buf[3].toInt() and 0x0F) == 0
+        }
+    }.getOrDefault(false)
+
+    private fun ambilDnsAktifTeratas(cc: String): Pair<String, Boolean>? {
+        val k = java.net.URL("https://public-dns.info/nameserver/$cc.json").openConnection() as java.net.HttpURLConnection
+        k.connectTimeout = 8000
+        k.readTimeout = 8000
+        val a = JSONArray(k.inputStream.bufferedReader().use { it.readText() })
+        val kandidat = (0 until a.length()).map { a.getJSONObject(it) }
+            .filter { !it.optString("ip").contains(':') }
+            .sortedByDescending { it.optDouble("reliability") }
+            .take(12)
+            .map { it.getString("ip") }
+        for (ip in kandidat) {
+            if (cekDnsAktif(ip)) return ip to true
+        }
+        return kandidat.firstOrNull()?.let { it to false }
+    }
+
+    private fun sinkronDnsAutoSebelumSambung(onDone: (String) -> Unit) {
+        val auto = p.getBoolean("dns_auto", false)
+        val cc = p.getString("dns_cc", "").orEmpty().trim()
+        val fallback = p.getString("dns", "").orEmpty().trim()
+        if (!auto || cc.isEmpty()) {
+            onDone(fallback)
+            return
+        }
+        thread {
+            val hasil = runCatching { ambilDnsAktifTeratas(cc) }.getOrNull()
+            val ipDipakai = hasil?.first?.takeIf { it.isNotBlank() } ?: fallback
+            if (ipDipakai.isNotBlank()) {
+                p.edit().putString("dns", ipDipakai).apply()
+                val idx = p.getInt("sel", -1)
+                val list = daftar()
+                if (idx in list.indices) {
+                    list[idx].put("dns", ipDipakai)
+                    simpan(list)
+                }
+            }
+            val info = when {
+                hasil == null -> "Fallback DNS: $ipDipakai"
+                hasil.second -> "DNS aktif: ${hasil.first}"
+                else -> "DNS top (cek gagal): ${hasil.first}"
+            }
+            runOnUiThread { onDone(info) }
+        }
+    }
+
     private fun sambung() {
         if (p.getString("host", "").isNullOrBlank()) { atur(0, "Tambah profil dulu"); return }
         try {
             val izin = VpnService.prepare(this)
             if (izin != null) { startActivityForResult(izin, 1); return }
-            startForegroundService(Intent(this, ProxyService::class.java))
-            atur(1, "Menghubungkan…")
-            tes(true)
+            atur(1, "Sinkron & cek DNS…")
+            sinkronDnsAutoSebelumSambung { infoDns ->
+                startForegroundService(Intent(this, ProxyService::class.java))
+                atur(1, "Menghubungkan… · $infoDns")
+                tes(true)
+            }
         } catch (e: Exception) { atur(0, "Gagal: ${e.message}") }
     }
 
@@ -246,7 +316,11 @@ class MainActivity : Activity() {
                 .map { java.util.Locale("", it).getDisplayCountry(id) to it.lowercase() }
                 .sortedBy { it.first }
             android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Pilih negara")
-                .setItems(negara.map { it.first }.toTypedArray()) { _, i -> ambilDns(negara[i].second, custom) }
+                .setItems(negara.map { it.first }.toTypedArray()) { _, i ->
+                    val ccDipilih = negara[i].second
+                    p.edit().putString("dns_cc", ccDipilih).putBoolean("dns_auto", true).apply()
+                    ambilDns(ccDipilih, custom)
+                }
                 .show()
         }.apply { (background as GradientDrawable).setStroke(dp(2), warna("#FFB347")) }, lp(h = dp(48)))
 
@@ -263,6 +337,8 @@ class MainActivity : Activity() {
                 .put("port", port.text.toString().trim().ifEmpty { "824" })
                 .put("user", user.text.toString().trim()).put("pass", pass.text.toString())
                 .put("dns", ip.ifEmpty { dns[spin.selectedItemPosition].second })
+                .put("dns_cc", p.getString("dns_cc", ""))
+                .put("dns_auto", ip.isEmpty() && !p.getString("dns_cc", "").isNullOrBlank())
                 .put("tls", tls.isChecked).put("udp", udp.isChecked)
             val l = daftar()
             val i = if (idx in l.indices) { l[idx] = baru; idx } else { l.add(baru); l.lastIndex }
