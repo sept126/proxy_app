@@ -333,20 +333,17 @@ class MainActivity : Activity() {
             if (ip.isNotEmpty() && !ip.matches(Regex("""[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"""))) {
                 custom.error = "Isi alamat IPv4"; return@tombol
             }
+            val dnsDipakai = ip.ifEmpty { dns[spin.selectedItemPosition].second }
+            val ccAktif = if (ip.isEmpty() && spin.selectedItemPosition == 0) "" else p.getString("dns_cc", "").orEmpty()
+            val autoAktif = ip.isEmpty() && spin.selectedItemPosition != 0 && ccAktif.isNotBlank()
             val baru = JSONObject()
                 .put("name", nama.text.toString().trim().ifEmpty { h })
                 .put("type", "socks5").put("host", h)
                 .put("port", port.text.toString().trim().ifEmpty { "824" })
                 .put("user", user.text.toString().trim()).put("pass", pass.text.toString())
-                .put("dns", ip.ifEmpty { dns[spin.selectedItemPosition].second })
-                .apply {
-                    if (ip.isEmpty() && spin.selectedItemPosition == 0) {
-                        remove("dns_cc")
-                        put("dns_auto", false)
-                    }
-                }
-                .put("dns_cc", p.getString("dns_cc", ""))
-                .put("dns_auto", ip.isEmpty() && !p.getString("dns_cc", "").isNullOrBlank())
+                .put("dns", dnsDipakai)
+                .put("dns_cc", ccAktif)
+                .put("dns_auto", autoAktif)
                 .put("tls", tls.isChecked).put("udp", udp.isChecked)
             val l = daftar()
             val i = if (idx in l.indices) { l[idx] = baru; idx } else { l.add(baru); l.lastIndex }
