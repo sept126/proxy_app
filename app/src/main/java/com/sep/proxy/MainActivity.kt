@@ -364,8 +364,9 @@ class MainActivity : Activity() {
     private fun ambilDns(cc: String, isi: EditText) {
         Toast.makeText(this, "Mengambil daftar DNS…", Toast.LENGTH_SHORT).show()
         thread {
+            data class DnsItem(val ip: String, val org: String, val rel: Int)
             val hasil = runCatching {
-                val k = java.net.URL("https://public-dns.info/nameserver/$cc.json").openConnection()
+                val k = java.net.URL("https://public-dns.info/nameserver/$cc.json").openConnection() as java.net.HttpURLConnection
                 k.connectTimeout = 15000
                 k.readTimeout = 15000
                 val a = JSONArray(k.getInputStream().bufferedReader().use { it.readText() })
@@ -373,18 +374,166 @@ class MainActivity : Activity() {
                     .filter { !it.optString("ip").contains(':') }
                     .sortedByDescending { it.optDouble("reliability") }
                     .take(30)
-                    .map { it.getString("ip") to "${it.optString("as_org")} · ${(it.optDouble("reliability") * 100).toInt()}%" }
+                    .map {
+                        DnsItem(
+                            ip = it.getString("ip"),
+                            org = it.optString("as_org").ifBlank { "Resolver" },
+                            rel = (it.optDouble("reliability") * 100).toInt()
+                        )
+                    }
             }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
-                val l = hasil.getOrNull()
-                if (l.isNullOrEmpty()) {
+                val semua = hasil.getOrNull()
+                if (semua.isNullOrEmpty()) {
                     Toast.makeText(this, "DNS tidak didapat: ${hasil.exceptionOrNull()?.message ?: "daftar kosong"}", Toast.LENGTH_LONG).show()
-                } else {
-                    android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Pilih DNS")
-                        .setItems(l.map { "${it.first}\n${it.second}" }.toTypedArray()) { _, i -> isi.setText(l[i].first) }
-                        .show()
+                    return@runOnUiThread
                 }
+
+                val dlg = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+                val root = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        setColor(warna("#10161F"))
+                        cornerRadius = dp(20).toFloat()
+                        setStroke(dp(1), warna("#273549"))
+                    }
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                }
+
+                val hdr = baris().apply { gravity = Gravity.CENTER_VERTICAL }
+                val judulBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                judulBox.addView(label("Pilih DNS", 18f, "#EEF2F7").apply { setTypeface(null, Typeface.BOLD) })
+                judulBox.addView(label("${cc.uppercase()} · ${semua.size} server tersedia", 12f, "#A7B4C6"))
+                hdr.addView(judulBox, lp(0, -2, 0, 1f))
+                val closeBtn = TextView(this).apply {
+                    text = "✕"; textSize = 18f; setTextColor(warna("#A7B4C6"))
+                    setPadding(dp(10), dp(4), dp(4), dp(4))
+                    setOnClickListener { dlg.dismiss() }
+                }
+                hdr.addView(closeBtn)
+                root.addView(hdr)
+
+                val cari = EditText(this).apply {
+                    hint = "Cari IP atau nama ISP..."
+                    setHintTextColor(warna("#7E8DA3"))
+                    setTextColor(warna("#EEF2F7"))
+                    textSize = 13f
+                    setSingleLine()
+                    background = bg("#1B2430")
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                root.addView(cari, lp(top = 12))
+
+                val listView = ListView(this).apply {
+                    divider = null
+                    dividerHeight = dp(8)
+                    isVerticalScrollBarEnabled = true
+                }
+                val maxListHeight = (resources.displayMetrics.heightPixels * 0.52).toInt()
+                root.addView(listView, LinearLayout.LayoutParams(-1, maxListHeight).apply { topMargin = dp(12) })
+
+                var tampilList = semua.toMutableList()
+                val statusProbe = mutableMapOf<String, String>()
+                val currentIp = isi.text.toString().trim()
+
+                val adapter = object : BaseAdapter() {
+                    override fun getCount() = tampilList.size
+                    override fun getItem(pos: Int) = tampilList[pos]
+                    override fun getItemId(pos: Int) = pos.toLong()
+                    override fun getView(pos: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+                        val item = tampilList[pos]
+                        val terpilih = item.ip == currentIp
+                        val card = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(12), dp(10), dp(12), dp(10))
+                        }
+                        card.background = GradientDrawable().apply {
+                            setColor(warna(if (terpilih) "#242C3A" else "#1B2430"))
+                            cornerRadius = dp(12).toFloat()
+                            if (terpilih) setStroke(dp(1), warna("#FFB347"))
+                        }
+                        card.removeAllViews()
+
+                        val topRow = baris().apply { gravity = Gravity.CENTER_VERTICAL }
+                        val dot = label(if (terpilih) "● " else "○ ", 13f, if (terpilih) "#FFB347" else "#7E8DA3")
+                        val ipTxt = label(item.ip, 14f, "#EEF2F7").apply { setTypeface(null, Typeface.BOLD) }
+                        val badge = TextView(this@MainActivity).apply {
+                            text = "${item.rel}%"
+                            textSize = 11f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(warna(if (item.rel >= 95) "#1A1206" else "#EEF2F7"))
+                            background = GradientDrawable().apply {
+                                setColor(warna(if (item.rel >= 95) "#FFB347" else "#2B384B"))
+                                cornerRadius = dp(99).toFloat()
+                            }
+                            setPadding(dp(8), dp(2), dp(8), dp(2))
+                        }
+                        topRow.addView(dot)
+                        topRow.addView(ipTxt, lp(0, -2, 0, 1f))
+                        topRow.addView(badge)
+                        card.addView(topRow)
+
+                        val probeInfo = statusProbe[item.ip]?.let { " · $it" } ?: ""
+                        val sub = label("${item.org}$probeInfo", 11f, "#A7B4C6").apply {
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        }
+                        card.addView(sub, lp(top = 3))
+                        return card
+                    }
+                }
+                listView.adapter = adapter
+
+                cari.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        val q = s?.toString()?.trim()?.lowercase().orEmpty()
+                        tampilList = if (q.isEmpty()) semua.toMutableList()
+                        else semua.filter { it.ip.lowercase().contains(q) || it.org.lowercase().contains(q) }.toMutableList()
+                        adapter.notifyDataSetChanged()
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+
+                listView.setOnItemClickListener { _, _, pos, _ ->
+                    isi.setText(tampilList[pos].ip)
+                    dlg.dismiss()
+                }
+
+                val footer = baris().apply { topMargin = dp(12) }
+                val autoBtn = tombol("Auto-Top DNS", true) {
+                    Toast.makeText(this, "Mengecek DNS aktif…", Toast.LENGTH_SHORT).show()
+                    thread {
+                        val terpilih = semua.firstOrNull { cand ->
+                            val ok = cekDnsAktif(cand.ip)
+                            statusProbe[cand.ip] = if (ok) "Aktif" else "Timeout"
+                            ok
+                        } ?: semua.first()
+                        runOnUiThread {
+                            if (isFinishing) return@runOnUiThread
+                            isi.setText(terpilih.ip)
+                            p.edit().putString("dns", terpilih.ip).putString("dns_cc", cc).putBoolean("dns_auto", true).apply()
+                            adapter.notifyDataSetChanged()
+                            dlg.dismiss()
+                        }
+                    }
+                }
+                val tutupBtn = tombol("Tutup", false) { dlg.dismiss() }
+                footer.addView(autoBtn, lp(0, dp(46), 0, 1f).apply { rightMargin = dp(8) })
+                footer.addView(tutupBtn, lp(0, dp(46), 0, 1f))
+                root.addView(footer)
+
+                val wrap = FrameLayout(this).apply {
+                    setBackgroundColor(Color.parseColor("#88000000"))
+                    setPadding(dp(14), dp(24), dp(14), dp(24))
+                    addView(root, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+                    setOnClickListener { dlg.dismiss() }
+                }
+                root.setOnClickListener {}
+                dlg.setContentView(wrap)
+                dlg.window?.setLayout(-1, -1)
+                dlg.show()
             }
         }
     }
