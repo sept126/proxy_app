@@ -114,13 +114,15 @@ class MainActivity : Activity() {
             sock.soTimeout = timeoutMs
             val addr = java.net.InetAddress.getByName(ip)
             val txid = byteArrayOf(0x12, 0x34)
-            val pkt = txid + byteArrayOf(
-                0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                7, *'e'.code.toByte(), *'x'.code.toByte(), *'a'.code.toByte(), *'m'.code.toByte(),
-                *'p'.code.toByte(), *'l'.code.toByte(), *'e'.code.toByte(),
-                3, *'c'.code.toByte(), *'o'.code.toByte(), *'m'.code.toByte(),
-                0x00, 0x00, 0x01, 0x00, 0x01
-            )
+            val out = java.io.ByteArrayOutputStream()
+            out.write(txid)
+            out.write(byteArrayOf(0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
+            out.write(7)
+            out.write("example".toByteArray(Charsets.US_ASCII))
+            out.write(3)
+            out.write("com".toByteArray(Charsets.US_ASCII))
+            out.write(byteArrayOf(0x00, 0x00, 0x01, 0x00, 0x01))
+            val pkt = out.toByteArray()
             sock.send(java.net.DatagramPacket(pkt, pkt.size, addr, 53))
             val buf = ByteArray(512)
             val resp = java.net.DatagramPacket(buf, buf.size)
